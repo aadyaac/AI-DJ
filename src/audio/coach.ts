@@ -2,7 +2,7 @@
 // what to do during the blend. Pure logic over plain numbers, so it can be
 // unit-tested without Web Audio.
 
-import { mixAdvice, parseCamelot, MAX_TEMPO_CHANGE } from '../music/camelot';
+import { mixAdvice, parseCamelot, tempoDifference, MAX_TEMPO_CHANGE } from '../music/camelot';
 import {
   BEATS_PER_BAR,
   PHRASE_BARS,
@@ -204,7 +204,14 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
   }
 
   const tips = pairTips(out, inc, auto);
-  if (auto) tips.unshift(`Auto is on: Deck ${inc.id} will start by itself, synced, and blend for ${plan.bars} bars.`);
+  const cut = tempoDifference(out.bpm * out.rate, inc.bpm) > MAX_TEMPO_CHANGE;
+  if (auto) {
+    tips.unshift(
+      cut
+        ? `Auto is on: the tempos are too far apart to blend, so Deck ${inc.id} will start on the bar and cut straight over.`
+        : `Auto is on: Deck ${inc.id} will start by itself, synced, and blend for ${plan.bars} bars.`,
+    );
+  }
   else if (inc.low > -0.5) tips.push(`Turn Deck ${inc.id}'s LOW down before you start, so the basslines don't clash.`);
 
   if (beatsLeft <= 0) {
@@ -212,7 +219,7 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
       ...base,
       tone: 'go',
       headline: auto ? `Starting Deck ${inc.id}…` : `GO: press play on Deck ${inc.id}`,
-      detail: `Blend for ${plan.bars} bars, swapping the bass halfway.`,
+      detail: cut ? 'Cut straight over on this bar.' : `Blend for ${plan.bars} bars, swapping the bass halfway.`,
       tips,
       marker,
     };
@@ -224,7 +231,7 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
       beatsLeft <= BEATS_PER_BAR
         ? `Get ready to start Deck ${inc.id}`
         : `Start Deck ${inc.id} in ${plural(barsLeft, 'bar')}`,
-    detail: `${late ? 'Missed the outro, so the next phrase is at' : 'Mix out at'} ${formatClock(targetTime)}, in ${formatClock(secondsLeft)}. Blend for ${plan.bars} bars.`,
+    detail: `${late ? 'Missed the outro, so the next phrase is at' : 'Mix out at'} ${formatClock(targetTime)}, in ${formatClock(secondsLeft)}. ${cut ? 'Cut over on the bar.' : `Blend for ${plan.bars} bars.`}`,
     tips,
     countdown: beatsLeft <= BEATS_PER_BAR ? Math.ceil(beatsLeft - 1e-6) : null,
     marker,

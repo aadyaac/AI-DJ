@@ -20,6 +20,7 @@ export interface LibraryProps {
   // The track playing on the leading deck: the library rates every other
   // track by how well it would mix after it.
   reference: { deck: 1 | 2; title: string; analysis: TrackAnalysis; bpmNow: number } | null;
+  suggestedId?: string | null; // the track picked to play next
   loadedIds: [string | null, string | null];
   lockedDecks: [boolean, boolean];
   onLoad: (deck: 1 | 2, trackId: string) => void;
@@ -27,7 +28,7 @@ export interface LibraryProps {
   onAddFiles: () => void;
 }
 
-export function Library({ tracks, reference, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles }: LibraryProps) {
+export function Library({ tracks, reference, suggestedId, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles }: LibraryProps) {
   const [sort, setSort] = useState<SortKey>('added');
   const [query, setQuery] = useState('');
 
@@ -112,7 +113,7 @@ export function Library({ tracks, reference, loadedIds, lockedDecks, onLoad, onR
               return (
                 <tr
                   key={t.id}
-                  className={`${adv ? `rate-${adv.rating}` : ''}${onDeck >= 0 ? ` on-deck-${onDeck + 1}` : ''}`}
+                  className={`${adv ? `rate-${adv.rating}` : ''}${onDeck >= 0 ? ` on-deck-${onDeck + 1}` : ''}${t.id === suggestedId ? ' suggested' : ''}`}
                   onDoubleClick={() => {
                     if (!a) return;
                     const target: 1 | 2 = !loadedIds[0] ? 1 : !loadedIds[1] ? 2 : !lockedDecks[1] ? 2 : 1;
@@ -157,7 +158,10 @@ export function Library({ tracks, reference, loadedIds, lockedDecks, onLoad, onR
                     )}
                   </td>
                   <td className="num">{a ? duration(a.duration) : ''}</td>
-                  <td className="match">{adv && onDeck < 0 ? RATING[adv.rating].label : onDeck >= 0 ? `On deck ${onDeck + 1}` : ''}</td>
+                  <td className="match">
+                    {t.id === suggestedId && <span className="next-badge">★ Next</span>}
+                    {adv && onDeck < 0 ? RATING[adv.rating].label : onDeck >= 0 ? `On deck ${onDeck + 1}` : ''}
+                  </td>
                   <td>
                     <button className="remove" aria-label={`Remove ${t.title}`} onClick={() => onRemove(t.id)}>
                       ✕

@@ -2,9 +2,18 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 3 of 5 — two decks, a mixer, and a coach that tells you when and how to transition (or does it for you).**
+**Status: step 3 of 5 — two decks, a mixer, and an Auto DJ that picks the next track, tells you when and how to transition, or does it all for you.**
 
 ## What works now
+
+### What to play next
+- **Best next track:** every track in your collection is scored against what's playing:
+  - key: same or neighbouring key on the Camelot wheel
+  - tempo: close enough to sync without an obvious speed change
+  - energy: keep the floor going, nudging it up a little
+  - variety: songs already played this session come last, and it avoids staying in one key too long
+- The pick shows in the coach banner with the reason (e.g. "relative key (8B→8A), 3.2% tempo change, energy up (6→7)") and is marked **★ Next** in the collection. Click **Load** to put it on the free deck.
+- **With AUTO on**, the app loads the pick onto the free deck by itself, including after each transition, so it keeps a set going. **Skip** swaps it for the next-best track.
 
 ### When to transition
 - **Song sections:** each track is split into 8-bar phrases and labelled **INTRO**, **DROP**, **BREAK** and **OUTRO** from its loudness and bass. The sections show as colored bands on the waveforms.
@@ -20,6 +29,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
   - moves the crossfader across the blend
   - swaps the bass halfway
   - stops the old track
+  - if the tempos are too far apart to sync (more than 6%), it starts the next track at its own speed and cuts over in one bar instead
   - Moving the crossfader yourself takes over.
 
 ### Decks and mixer
@@ -68,6 +78,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 | `src/audio/` | Playback engine: decks, mixer, beat grid and sync, waveform data, song structure, transition coach and Auto mode |
 | `src/analysis/` | Decoding, the analysis worker, and a queue that analyses one track at a time |
 | `src/music/camelot.ts` | Key and tempo compatibility (with tests) |
+| `src/music/picker.ts` | Scores and ranks the next track (with tests) |
 | `src/library/store.ts` | Saving tracks in the browser |
 | `src/components/` | Decks, mixer, knobs, waveforms, coach banner and library table |
 | `scripts/make_test_tracks.py` | Generates test songs with a known tempo, key and layout (intro, drop, break, drop, outro) |
@@ -108,7 +119,7 @@ On the generated test songs, tempo is detected to within 0.3 BPM and the key cor
 
 1. ~~Music library with tempo, key and energy analysis~~
 2. ~~Two decks: play, cue, tempo, sync, EQ, crossfader~~
-3. ~~Transition coach and Auto transitions~~ (still to come: picking the next track automatically)
+3. ~~Auto DJ: picks the next track, coaches the transition, or does it for you~~
 4. **AI DJ:** describe the vibe or the crowd ("start chill, peak at midnight") and the AI plans the set and adapts it as you go.
 5. **Phone app polish, and Planner mode:** build and queue sets from Spotify or Apple Music playlists.
 

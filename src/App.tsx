@@ -10,6 +10,7 @@ import { TransitionCoach } from './components/TransitionCoach';
 import { useEngine } from './hooks';
 import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './library/store';
 import type { Track } from './types';
+import { rankNext, type Pick } from './music/picker';
 
 const ACCEPTED = /\.(mp3|wav|m4a|aac|flac|ogg|opus|aiff?)$/i;
 
@@ -30,6 +31,9 @@ export default function App() {
   const [loading, setLoading] = useState<[boolean, boolean]>([false, false]);
   const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [upNext, setUpNext] = useState<Pick | null>(null); // last track picked for the next deck
+  const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
+  const autoLoading = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const update = useCallback((id: string, patch: Partial<Track>) => {
@@ -89,21 +93,23 @@ export default function App() {
   );
 
   const loadOntoDeck = useCallback(
-    async (deckId: 1 | 2, trackId: string) => {
+    async (deckId: 1 | 2, trackId: string): Promise<boolean> => {
       const track = tracks.find((t) => t.id === trackId);
-      if (!track?.analysis) return;
+      if (!track?.analysis) return false;
       if (engine.deck(deckId).playing) {
         setMessage(`Deck ${deckId} is playing. Pause it first, or load onto the other deck.`);
-        return;
+        return false;
       }
       const file = await loadAudio(trackId);
-      if (!file) return;
+      if (!file) return false;
       setLoading((l) => (deckId === 1 ? [true, l[1]] : [l[0], true]));
       try {
         await engine.loadTrack(deckId, trackId, track.title, file, track.analysis);
         setMessage(null);
+        return true;
       } catch {
         setMessage(`Couldn't load "${track.title}".`);
+        return false;
       } finally {
         setLoading((l) => (deckId === 1 ? [false, l[1]] : [l[0], false]));
       }
@@ -147,6 +153,68 @@ export default function App() {
       ? { deck: refDeck.id, title: refDeck.track.title, analysis: refDeck.track.analysis, bpmNow: refDeck.bpm }
       : null;
 
+  // Picking the next track. The free deck is the one that isn't playing:
+  // empty, or just mixed out of.
+  const { out, inc } = engine.pair();
+  const freeDeck = out.track && !inc.playing && (!inc.track || inc.finished) ? inc : null;
+  const picks: Pick[] = out.track
+    ? rankNext(
+        { id: out.track.id, analysis: out.track.analysis, bpmNow: out.bpm },
+        tracks.filter((t) => t.status === 'ready' && t.analysis).map((t) => ({ id: t.id, title: t.title, analysis: t.analysis! })),
+        {
+          played: new Set(engine.history.map((h) => h.id)),
+          exclude: new Set([...skipped, ...(inc.track && !inc.finished ? [inc.track.id] : [])]),
+          recentKeys: engine.history.slice(-2).map((h) => h.camelot),
+        },
+      )
+    : [];
+  const suggestion = picks[0] ?? null;
+  // A pick that's loaded and waiting on the other deck (it can be skipped).
+  const waiting = upNext && inc.track?.id === upNext.id && !inc.playing && !inc.finished ? upNext : null;
+
+  // Auto mode: load the best next track as soon as a deck is free.
+  useEffect(() => {
+    if (!engine.autoMix || !freeDeck || !out.playing || !suggestion || autoLoading.current) return;
+    autoLoading.current = true;
+    const deckId = freeDeck.id;
+    void loadOntoDeck(deckId, suggestion.id)
+      .then((ok) => {
+        if (ok) setUpNext(suggestion);
+        // Don't keep retrying a file that won't load.
+        else setSkipped((s) => new Set(s).add(suggestion.id));
+      })
+      .finally(() => {
+        autoLoading.current = false;
+      });
+  });
+
+  const loadSuggestion = () => {
+    if (!freeDeck || !suggestion) return;
+    const deckId = freeDeck.id;
+    void loadOntoDeck(deckId, suggestion.id).then((ok) => ok && setUpNext(suggestion));
+  };
+
+  // Skip the waiting pick: never suggest it again this session, load the next best.
+  const skip = () => {
+    if (!waiting) return;
+    const next = picks.find((p) => p.id !== waiting.id);
+    setSkipped((s) => new Set(s).add(waiting.id));
+    if (next) void loadOntoDeck(inc.id, next.id).then((ok) => ok && setUpNext(next));
+  };
+
+  const nextUp = waiting
+    ? { title: waiting.title, reason: waiting.reason, deck: inc.id, action: 'Skip', onAction: skip, picked: true }
+    : suggestion && freeDeck
+      ? {
+          title: suggestion.title,
+          reason: suggestion.reason,
+          deck: freeDeck.id,
+          action: engine.autoMix && out.playing ? null : `Load on ${freeDeck.id}`,
+          onAction: loadSuggestion,
+          picked: false,
+        }
+      : null;
+
   return (
     <div
       className={`app${dragging ? ' dragging' : ''}`}
@@ -177,7 +245,7 @@ export default function App() {
       </header>
 
       <ScrollingWaveforms engine={engine} />
-      <TransitionCoach engine={engine} />
+      <TransitionCoach engine={engine} nextUp={nextUp} />
 
       <main className="decks">
         <DeckPanel engine={engine} id={1} loading={loading[0]} />
@@ -188,6 +256,7 @@ export default function App() {
       <Library
         tracks={tracks}
         reference={reference}
+        suggestedId={waiting?.id ?? (freeDeck ? suggestion?.id : null) ?? null}
         loadedIds={[engine.decks[0].track?.id ?? null, engine.decks[1].track?.id ?? null]}
         lockedDecks={[engine.decks[0].playing, engine.decks[1].playing]}
         onLoad={(d, id) => void loadOntoDeck(d, id)}

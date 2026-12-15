@@ -4,6 +4,7 @@ import { Deck, makeLoadedTrack } from './deck';
 import { computePeaks } from './peaks';
 import { syncTo } from './beats';
 import { barAt, planTransition } from './structure';
+import { MAX_TEMPO_CHANGE, tempoDifference } from '../music/camelot';
 import { coach, mixTarget, type ActiveTransition, type CoachView, type DeckView } from './coach';
 import type { TrackAnalysis } from '../types';
 
@@ -21,6 +22,9 @@ export class AudioEngine {
   autoMix = false;
   // The blend in progress, if any.
   transition: ActiveTransition | null = null;
+  // Tracks played this session, oldest first, with their keys (for picking
+  // the next track without repeats).
+  history: { id: string; camelot: string }[] = [];
 
   private listeners = new Set<() => void>();
   private version = 0;
@@ -62,6 +66,9 @@ export class AudioEngine {
     if (!d.track || d.playing) return;
     d.finished = false;
     d.play();
+    if (!this.history.some((h) => h.id === d.track!.id)) {
+      this.history.push({ id: d.track.id, camelot: d.track.analysis.camelot });
+    }
     // A synced deck lines its beats (and bars) up with the master as it starts.
     if (d.synced) this.align(deckId, true);
     // The master deck is the one others follow. It only changes when the
@@ -326,15 +333,28 @@ export class AudioEngine {
     const target = mixTarget(s, plan, bar);
     if (target === null || bar < target || bar > target + 0.25) return;
     const startX = this.crossfader;
+    // Tempos too far apart to sync without sounding wrong: start the next
+    // track at its own speed and cut over in one bar, as a DJ would.
+    const cut = tempoDifference(out.bpm, inc.track.analysis.bpm) > MAX_TEMPO_CHANGE;
     inc.seek(inc.cuePoint);
-    inc.synced = true;
     out.synced = false;
-    inc.setEq('low', -1);
+    if (cut) {
+      inc.synced = false;
+      inc.setRate(1);
+    } else {
+      inc.synced = true;
+      inc.setEq('low', -1);
+    }
     this.play(inc.id);
     if (this.transition) {
       this.transition.auto = true;
       this.transition.startBar = target;
       this.transition.startX = startX;
+      if (cut) {
+        this.transition.bars = 1;
+        this.transition.swapBar = 1;
+        this.transition.swapped = true;
+      }
       this.emit();
     }
   }

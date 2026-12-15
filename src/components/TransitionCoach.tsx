@@ -3,9 +3,18 @@ import type { AudioEngine } from '../audio/engine';
 import type { CoachView } from '../audio/coach';
 import { useAnimationFrame } from '../hooks';
 
+export interface NextUp {
+  title: string;
+  reason: string;
+  deck: 1 | 2;
+  picked: boolean; // already loaded on `deck`, waiting to play
+  action: string | null; // button label ("Load on 2", "Skip"), or none
+  onAction: () => void;
+}
+
 // The banner that tells you when to bring in the next track and what to do
-// during the blend.
-export function TransitionCoach({ engine }: { engine: AudioEngine }) {
+// during the blend, and which track should come next.
+export function TransitionCoach({ engine, nextUp }: { engine: AudioEngine; nextUp: NextUp | null }) {
   const [view, setView] = useState<CoachView>(() => engine.coachView());
   const key = useRef('');
   const bar = useRef<HTMLDivElement>(null);
@@ -46,9 +55,21 @@ export function TransitionCoach({ engine }: { engine: AudioEngine }) {
           </div>
         )}
       </div>
+      {nextUp && (
+        <div className="coach-next" title={nextUp.reason}>
+          <span className="label">{nextUp.picked ? `Up next on Deck ${nextUp.deck}` : 'Best next track'}</span>
+          <strong>{nextUp.title}</strong>
+          <span className="reason">{nextUp.reason}</span>
+          {nextUp.action && (
+            <button className="btn small" onClick={nextUp.onAction}>
+              {nextUp.action}
+            </button>
+          )}
+        </div>
+      )}
       {view.tips.length > 0 && (
         <ul className="coach-tips">
-          {view.tips.slice(0, 2).map((t) => (
+          {view.tips.slice(0, nextUp ? 1 : 2).map((t) => (
             <li key={t}>{t}</li>
           ))}
         </ul>
@@ -56,7 +77,7 @@ export function TransitionCoach({ engine }: { engine: AudioEngine }) {
       <button
         className={`btn auto${engine.autoMix ? ' on' : ''}`}
         onClick={() => engine.setAutoMix(!engine.autoMix)}
-        title="Auto: start the next track at the right moment and do the blend for you"
+        title="Auto: pick the next track, start it at the right moment and do the blend for you"
       >
         AUTO {engine.autoMix ? 'ON' : 'OFF'}
       </button>
