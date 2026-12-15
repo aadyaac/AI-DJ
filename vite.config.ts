@@ -1,17 +1,37 @@
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { PlanError, planWithClaude } from './server/plan';
+import { planStreamWithClaude } from './server/streamPlan';
+import { appleConfigured, developerToken } from './server/appleToken';
 
-// POST /api/plan: plans a set with Claude. Served by `npm run dev` and
-// `npm run preview`, so the API key stays on this computer.
+// The app's server side, served by `npm run dev` and `npm run preview`, so
+// keys stay on this computer:
+//   POST /api/plan         plans a set from your own tracks with Claude
+//   POST /api/plan-stream  plans a set from streaming songs with Claude
+//   GET  /api/apple-token  an Apple Music developer token for MusicKit
 function planApi(): Plugin {
   const handler: Connect.NextHandleFunction = (req, res, next) => {
-    if (req.url !== '/api/plan') return next();
     const send = (status: number, body: unknown) => {
       res.statusCode = status;
       res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
       res.end(JSON.stringify(body));
     };
+    if (req.url === '/api/apple-token') {
+      if (!appleConfigured()) {
+        return send(404, {
+          error:
+            'Apple Music is not set up on this computer. It needs a MusicKit key from an Apple Developer account (see the README), or export a playlist from the Music app and open the file here instead.',
+        });
+      }
+      try {
+        return send(200, { token: developerToken() });
+      } catch (error) {
+        return send(500, { error: `Couldn't make an Apple Music token: ${error instanceof Error ? error.message : error}` });
+      }
+    }
+    const stream = req.url === '/api/plan-stream';
+    if (req.url !== '/api/plan' && !stream) return next();
     if (req.method !== 'POST') return send(405, { error: 'Use POST.' });
     let raw = '';
     req.on('data', (chunk) => (raw += chunk));
@@ -21,7 +41,7 @@ function planApi(): Plugin {
         if (typeof body?.vibe !== 'string' || !Array.isArray(body?.tracks)) {
           return send(400, { error: 'Expected a vibe and a list of tracks.' });
         }
-        send(200, await planWithClaude(body));
+        send(200, stream ? await planStreamWithClaude(body) : await planWithClaude(body));
       } catch (error) {
         if (error instanceof PlanError) send(error.status, { error: error.message });
         else send(500, { error: error instanceof Error ? error.message : String(error) });
@@ -37,5 +57,9 @@ function planApi(): Plugin {
 
 export default defineConfig({
   plugins: [react(), planApi()],
+  // 127.0.0.1 rather than "localhost": Spotify only signs in to loopback IP
+  // addresses. (`npm run dev -- --host` still opens it up to your phone.)
+  server: { host: '127.0.0.1', port: 5173 },
+  preview: { host: '127.0.0.1' },
   worker: { format: 'es' },
 });

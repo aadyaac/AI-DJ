@@ -14,6 +14,9 @@ import { matchWord, rankNext, scoreNext } from './music/picker';
 import { nextStep, type SetPlan } from './music/setPlan';
 import { adaptPlan, loadSavedPlan, makePlan, savePlan } from './library/planner';
 import { SetPlanner } from './components/SetPlanner';
+import { StreamPlanner } from './components/StreamPlanner';
+import { loadStream, saveStream, type StreamState } from './stream/planner';
+import { finishSignIn } from './stream/spotify';
 
 // A track chosen to play next, with the reason shown to the DJ.
 interface Choice {
@@ -45,7 +48,25 @@ export default function App() {
   const [plan, setPlanState] = useState<SetPlan | null>(() => loadSavedPlan());
   const [planning, setPlanning] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
-  const [view, setView] = useState<'collection' | 'plan'>('collection');
+  const [view, setView] = useState<'collection' | 'plan' | 'stream'>('collection');
+  const [stream, setStreamState] = useState<StreamState | null>(() => loadStream());
+  const [streamNote, setStreamNote] = useState<string | null>(null);
+  const setStream = (s: StreamState | null) => {
+    setStreamState(s);
+    saveStream(s);
+  };
+
+  // Coming back from Spotify's sign-in page: finish signing in and go
+  // straight to Planner mode.
+  useEffect(() => {
+    void finishSignIn().then(
+      (done) => done && setView('stream'),
+      (e: Error) => {
+        setStreamNote(e.message);
+        setView('stream');
+      },
+    );
+  }, []);
   const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
   const autoLoading = useRef(false);
   // Bumped when an automatic load finishes, so the screen (and the Auto
@@ -414,7 +435,9 @@ export default function App() {
         <DeckPanel engine={engine} id={2} loading={loading[1]} />
       </main>
 
-      {view === 'plan' ? (
+      {view === 'stream' ? (
+        <StreamPlanner state={stream} onChange={setStream} onBack={() => setView('collection')} initialNote={streamNote} />
+      ) : view === 'plan' ? (
         <SetPlanner
           tracks={tracks}
           plan={plan}
@@ -443,6 +466,7 @@ export default function App() {
           lockedDecks={[engine.decks[0].playing, engine.decks[1].playing]}
           planLabel={plan ? `✦ Set plan (${plan.steps.length})` : '✦ Plan a set'}
           onPlan={() => setView('plan')}
+          onStream={() => setView('stream')}
           onLoad={(d, id) => void loadOntoDeck(d, id)}
           onRemove={(id) => void remove(id)}
           onAddFiles={() => fileInput.current?.click()}

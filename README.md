@@ -2,7 +2,7 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 4 of 5 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you.**
+**Status: step 5 of 5 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you. Planner mode plans sets from Spotify and Apple Music playlists.**
 
 ## What works now
 
@@ -27,6 +27,13 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - The first new track mixes from the one playing, and the energy moves over a track or two instead of jumping.
 - Played tracks stay at the top of the plan as history. Your changes are listed with their times. A track already waiting on the other deck is swapped if the new plan wants something else.
 - **Without Claude**, an offline version shifts the energy from where the set is now: up, down, held, or towards an ending.
+
+### Planner mode: Spotify and Apple Music
+- Click **♫ Spotify / Apple Music** above your collection, choose where the songs come from, describe the vibe, and Claude orders them into a set.
+- **Spotify:** connect your account (see the setup below), pick a playlist or your Liked Songs, then **Save to Spotify** as a new private playlist, or **▶ Play on Spotify** on the device Spotify is open on (Premium only).
+- **Apple Music:** connect with MusicKit (needs an Apple Developer key, see below), pick a library playlist, then **Save to Apple Music** or **▶ Play here**. No developer account? In the Music app choose **File › Library › Export Playlist…** and open the file under **Playlist file or list**.
+- **Any list:** open an .m3u playlist or paste songs as "Artist - Title", one per line, then **Copy list** to take the planned order anywhere.
+- Streaming services don't share audio, so tempo, key and energy are **Claude's estimates** from what it knows about each song (marked with \*, and "guessed" for songs it doesn't recognise). The services also don't let other apps mix their songs, so turn on **Crossfade** in Spotify's or Apple Music's settings for smooth changes.
 
 ### What to play next
 - **Best next track:** every track in your collection is scored against what's playing:
@@ -124,7 +131,7 @@ npm install
 npm run dev
 ```
 
-Open the address it prints (usually http://localhost:5173). Headphones or speakers recommended. To try it on your phone, run `npm run dev -- --host` and open the "Network" address on a phone connected to the same Wi-Fi.
+Open the address it prints (http://127.0.0.1:5173). Headphones or speakers recommended. To try it on your phone, run `npm run dev -- --host` and open the "Network" address on a phone connected to the same Wi-Fi.
 
 Run the tests:
 ```bash
@@ -152,15 +159,36 @@ export ANTHROPIC_API_KEY=your-key
 
 Then restart `npm run dev`. Each plan is one request to Claude Opus 5.5 and costs a few cents for a typical collection. Without a sign-in or key the app uses its built-in planner and says so.
 
+### Setting up Spotify (Planner mode)
+
+1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), create an app, and tick **Web API**.
+2. Add the redirect URI `http://127.0.0.1:5173/`. Spotify doesn't accept `localhost`, so open the app at http://127.0.0.1:5173 from now on.
+3. Copy the app's **Client ID** into Planner mode and click **Connect Spotify**. The Client ID isn't a secret, and sign-in uses PKCE, so there's no client secret to keep anywhere.
+
+Apps in Spotify's development mode only work for accounts you add under **User Management** in the dashboard, and Spotify may require the app owner to have Premium.
+
+### Setting up Apple Music (optional)
+
+Signing in to Apple Music from a web app needs a MusicKit key from a paid [Apple Developer](https://developer.apple.com) account (Certificates, Identifiers & Profiles › Keys › MusicKit). Download the key file, then start the app with:
+
+```bash
+export APPLE_MUSIC_TEAM_ID=your-team-id
+export APPLE_MUSIC_KEY_ID=your-key-id
+export APPLE_MUSIC_PRIVATE_KEY_PATH=~/keys/AuthKey_XXXXXXXXXX.p8
+npm run dev
+```
+
+The app's own server signs the developer token, so the key never reaches the browser. Without a key, export playlists from the Music app instead.
+
 ## Accuracy
 
-On the generated test songs, tempo is detected to within 0.3 BPM and the key correctly. Analysis takes about 2 seconds per minute of audio. Real songs are harder; like other DJ software, the analyzer sometimes reports the relative major/minor key (for example C major instead of A minor). Those two keys mix well together, so this rarely matters in practice.
+On the generated test songs, tempo is detected to within 0.01 BPM and the key correctly; on real recordings the beat grid sits within about 5 ms of the beats. Analysis takes about 2 seconds per minute of audio. Real songs are harder; like other DJ software, the analyzer sometimes reports the relative major/minor key (for example C major instead of A minor). Those two keys mix well together, so this rarely matters in practice.
 
 ## Known limitations
 
 - **Tempo changes also change pitch,** like a vinyl turntable: speeding a track up 3% raises it slightly in pitch. "Key lock", which changes tempo without changing pitch, isn't built yet.
-- **Beat grids assume a steady tempo.** Live recordings or songs that speed up or slow down won't stay in sync.
-- **Bar 1 is assumed to be the first detected beat.** If a song starts with a pickup, its bars (and the section and mix markers) can be off by a beat or two.
+- **Beat grids assume a steady tempo.** Songs whose tempo wanders (live drums) are spotted and cut over instead of blended, since they can't stay in sync.
+- **Finding bar 1 is a best guess** from where chords and bass notes change. On some songs it can be a beat off, which shifts the section markers.
 - **Section labels are a guess from loudness and bass,** so a quiet verse can be called a break. The mix-out point is usually still sensible.
 
 ## Roadmap
@@ -169,9 +197,10 @@ On the generated test songs, tempo is detected to within 0.3 BPM and the key cor
 2. ~~Two decks: play, cue, tempo, sync, EQ, crossfader~~
 3. ~~Auto DJ: picks the next track, coaches the transition, or does it for you~~
 4. ~~AI set planning: describe the vibe and Claude plans the set, then adapts it mid-set ("the crowd wants more energy")~~
-5. **Phone app polish, and Planner mode:** build and queue sets from Spotify or Apple Music playlists.
+5. ~~Planner mode: plan sets from Spotify or Apple Music playlists and save them back~~
+6. Next: key lock (tempo changes without pitch changes) and phone app polish.
 
-**Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode will plan sets from those libraries but play songs one after another without overlapping them.
+**Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode plans sets from those libraries, and the songs play in Spotify or Apple Music.
 
 ## License
 

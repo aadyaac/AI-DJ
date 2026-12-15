@@ -23,6 +23,7 @@ export interface LibraryProps {
   suggestedId?: string | null; // the track picked to play next
   planLabel: string;
   onPlan: () => void; // open the set planner
+  onStream: () => void; // open Planner mode (Spotify, Apple Music)
   loadedIds: [string | null, string | null];
   lockedDecks: [boolean, boolean];
   onLoad: (deck: 1 | 2, trackId: string) => void;
@@ -30,7 +31,7 @@ export interface LibraryProps {
   onAddFiles: () => void;
 }
 
-export function Library({ tracks, reference, suggestedId, planLabel, onPlan, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles }: LibraryProps) {
+export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onStream, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles }: LibraryProps) {
   const [sort, setSort] = useState<SortKey>('added');
   const [query, setQuery] = useState('');
 
@@ -90,6 +91,9 @@ export function Library({ tracks, reference, suggestedId, planLabel, onPlan, loa
         <input className="search" placeholder="Search tracks" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn plan" onClick={onPlan}>
           {planLabel}
+        </button>
+        <button className="btn small stream-btn" onClick={onStream} title="Plan a set from Spotify or Apple Music">
+          ♫ Spotify / Apple Music
         </button>
         <button className="btn add" onClick={onAddFiles}>
           + Add tracks

@@ -3,14 +3,14 @@ import { camelotColor, parseCamelot } from '../music/camelot';
 import { QUICK_CHANGES, type SetPlan } from '../music/setPlan';
 import type { Track } from '../types';
 
-const PRESETS = [
+export const PRESETS = [
   'Chill warm-up that slowly builds to a peak',
   'Peak-time party: high energy all the way',
   'Sunset session: mellow and groovy, end deep',
   'Start chill, peak in the middle, wind down at the end',
 ];
 
-const LENGTHS: { label: string; minutes: number | null }[] = [
+export const LENGTHS: { label: string; minutes: number | null }[] = [
   { label: 'Any length', minutes: null },
   { label: '30 min', minutes: 30 },
   { label: '1 hour', minutes: 60 },

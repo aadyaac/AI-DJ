@@ -1305,3 +1305,133 @@ tr.suggested td {
   font-variant-numeric: tabular-nums;
   margin-right: 6px;
 }
+
+/* ---------- Planner mode (Spotify, Apple Music) ---------- */
+
+.stream-btn {
+  white-space: nowrap;
+}
+
+.stream-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip.on {
+  background: var(--gradient);
+  color: #0a0a12;
+  border-color: transparent;
+}
+
+.stream-source {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.stream-source p,
+.stream-source ol {
+  margin: 0;
+}
+
+.stream-source b,
+.stream-source code {
+  color: var(--text);
+}
+
+.stream-source a {
+  color: var(--blue);
+}
+
+.stream-source textarea,
+.inline-form input,
+.inline-form select {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+}
+
+.inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.inline-form input,
+.inline-form select {
+  flex: 1;
+  min-width: 180px;
+}
+
+.stream-source > .btn {
+  justify-self: start;
+}
+
+.steps {
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+}
+
+.stream-loaded {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.stream-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.stream-actions a.btn {
+  text-decoration: none;
+}
+
+.sub-artist {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.guess {
+  color: var(--amber, #ffb547);
+}
+
+.small-print {
+  margin: 0;
+  font-size: 11px;
+}
+
+.stream-intro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.stream-intro b {
+  color: var(--text);
+}
+
+.stream .planner-head {
+  gap: 12px;
+}

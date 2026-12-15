@@ -3,12 +3,11 @@
 // computer. Credentials come from the environment: `ant auth login`, or
 // ANTHROPIC_API_KEY.
 
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import type { PlanRequest, PlanStep } from '../src/music/setPlan';
+import { askClaude, PlanError } from './claude';
 
-const MODEL = 'claude-opus-5-5';
+export { PlanError };
 
 const SYSTEM = `You are an experienced club and event DJ planning a set from the user's own music library.
 
@@ -41,15 +40,6 @@ function formatDuration(s: number): string {
   return `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 }
 
-export class PlanError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-
 export async function planWithClaude(req: PlanRequest): Promise<{ summary: string; steps: PlanStep[] }> {
   if (!req.tracks.length) {
     throw new PlanError(req.adapt ? 'Every track in your collection has been played.' : 'Your collection is empty.', 400);
@@ -77,49 +67,7 @@ export async function planWithClaude(req: PlanRequest): Promise<{ summary: strin
       ].join('\n')
     : `Vibe: ${req.vibe}\n${length}\n\nLibrary (${req.tracks.length} tracks):\n${list}`;
 
-  let client: Anthropic;
-  try {
-    client = new Anthropic();
-  } catch {
-    throw new PlanError('Claude is not set up on this computer (no API key or login found).', 401);
-  }
-
-  let response;
-  try {
-    response = await client.beta.messages.parse({
-      model: MODEL,
-      max_tokens: 16000,
-      // If the request is declined by a safety check, retry on a fallback model.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'medium', format: betaZodOutputFormat(PlanSchema) },
-      system: SYSTEM,
-      messages: [
-        {
-          role: 'user',
-          content,
-        },
-      ],
-    });
-  } catch (error) {
-    const notSetUp =
-      'Claude is not set up on this computer. Run "ant auth login" (or set ANTHROPIC_API_KEY), then restart npm run dev.';
-    if (error instanceof Anthropic.AuthenticationError) {
-      throw new PlanError(notSetUp, 401);
-    } else if (error instanceof Anthropic.RateLimitError) {
-      throw new PlanError('Claude is busy right now (rate limited). Try again in a minute.', 429);
-    } else if (error instanceof Anthropic.APIConnectionError) {
-      throw new PlanError("Couldn't reach Claude. Check your internet connection.", 503);
-    } else if (error instanceof Anthropic.APIError) {
-      throw new PlanError(`Claude returned an error (${error.status}): ${error.message}`, 502);
-    }
-    // Anything else here is the SDK finding no credentials before sending.
-    throw new PlanError(notSetUp, 401);
-  }
-
-  if (response.stop_reason === 'refusal') throw new PlanError('Claude declined to plan this set.', 422);
-  const parsed = response.parsed_output;
-  if (!parsed) throw new PlanError('Claude returned a plan that could not be read.', 502);
+  const parsed = await askClaude(SYSTEM, content, PlanSchema);
 
   // Check the plan against the library: real track numbers, each used once.
   const seen = new Set<number>();
