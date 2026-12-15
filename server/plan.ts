@@ -22,6 +22,8 @@ Plan the set:
 - Titles often include artist names. You may use what you know about a song or artist to judge its mood, but don't invent facts about tracks you don't recognise.
 - If the library can't really deliver the vibe, plan the closest set you can and say what's missing in the summary.
 
+Sometimes the set is already playing and the DJ asks for a change ("more energy", "the crowd loves vocals", "30 minutes left"). Then you get what has played, the track playing now, the time left, the DJ's update and only the tracks still available. Plan the rest of the set to start right after the track playing now: respond to the update, make the first change mixable from the track playing now, and move towards the requested energy over a track or two rather than jumping, unless the DJ asks for a sudden change. The summary should say what you changed.
+
 Keep "why" to one short phrase a DJ would glance at mid-set (under 15 words). Write the summary in one or two plain sentences.`;
 
 const PlanSchema = z.object({
@@ -49,7 +51,9 @@ export class PlanError extends Error {
 }
 
 export async function planWithClaude(req: PlanRequest): Promise<{ summary: string; steps: PlanStep[] }> {
-  if (!req.tracks.length) throw new PlanError('Your collection is empty.', 400);
+  if (!req.tracks.length) {
+    throw new PlanError(req.adapt ? 'Every track in your collection has been played.' : 'Your collection is empty.', 400);
+  }
   const list = req.tracks
     .map(
       (t, i) =>
@@ -57,6 +61,21 @@ export async function planWithClaude(req: PlanRequest): Promise<{ summary: strin
     )
     .join('\n');
   const length = req.minutes ? `Set length: about ${req.minutes} minutes.` : 'Set length: not specified.';
+  const a = req.adapt;
+  const content = a
+    ? [
+        `Original vibe: ${req.vibe}`,
+        `Played so far, in order: ${a.played.length ? a.played.join('; ') : 'nothing yet'}`,
+        a.nowPlaying
+          ? `Playing now: ${a.nowPlaying.title} | ${a.nowPlaying.bpm} BPM | ${a.nowPlaying.key} (${a.nowPlaying.camelot}) | energy ${a.nowPlaying.energy}/10 | ${formatDuration(a.nowPlaying.secondsLeft)} left`
+          : 'Playing now: nothing',
+        a.minutesLeft !== null ? `Time left in the set: about ${Math.max(0, Math.round(a.minutesLeft))} minutes.` : 'Time left in the set: not specified.',
+        `DJ's update: ${a.feedback}`,
+        '',
+        `Tracks still available (${req.tracks.length}):`,
+        list,
+      ].join('\n')
+    : `Vibe: ${req.vibe}\n${length}\n\nLibrary (${req.tracks.length} tracks):\n${list}`;
 
   let client: Anthropic;
   try {
@@ -78,7 +97,7 @@ export async function planWithClaude(req: PlanRequest): Promise<{ summary: strin
       messages: [
         {
           role: 'user',
-          content: `Vibe: ${req.vibe}\n${length}\n\nLibrary (${req.tracks.length} tracks):\n${list}`,
+          content,
         },
       ],
     });

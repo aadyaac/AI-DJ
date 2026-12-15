@@ -24,7 +24,7 @@ export class AudioEngine {
   transition: ActiveTransition | null = null;
   // Tracks played this session, oldest first, with their keys (for picking
   // the next track without repeats).
-  history: { id: string; camelot: string }[] = [];
+  history: { id: string; camelot: string; at: number }[] = []; // at = when it started (ms)
 
   private listeners = new Set<() => void>();
   private version = 0;
@@ -67,7 +67,7 @@ export class AudioEngine {
     d.finished = false;
     d.play();
     if (!this.history.some((h) => h.id === d.track!.id)) {
-      this.history.push({ id: d.track.id, camelot: d.track.analysis.camelot });
+      this.history.push({ id: d.track.id, camelot: d.track.analysis.camelot, at: Date.now() });
     }
     // A synced deck lines its beats (and bars) up with the master as it starts.
     if (d.synced) this.align(deckId, true);

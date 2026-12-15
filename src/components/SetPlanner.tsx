@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { camelotColor, parseCamelot } from '../music/camelot';
-import type { SetPlan } from '../music/setPlan';
+import { QUICK_CHANGES, type SetPlan } from '../music/setPlan';
 import type { Track } from '../types';
 
 const PRESETS = [
@@ -27,6 +27,9 @@ export interface SetPlannerProps {
   lockedDecks: [boolean, boolean];
   nextId: string | null;
   onPlan: (vibe: string, minutes: number | null) => void;
+  adjusting: boolean;
+  live: boolean; // a deck is playing
+  onAdjust: (feedback: string) => void;
   onClear: () => void;
   onLoad: (deck: 1 | 2, trackId: string) => void;
   onBack: () => void;
@@ -64,6 +67,13 @@ export function SetPlanner(props: SetPlannerProps) {
   const { tracks, plan, planning, playedIds, loadedIds, lockedDecks, nextId } = props;
   const [vibe, setVibe] = useState(plan?.vibe ?? '');
   const [minutes, setMinutes] = useState<number | null>(plan?.minutes ?? null);
+  const [feedback, setFeedback] = useState('');
+  const adjust = (text: string) => {
+    if (!text.trim() || props.adjusting) return;
+    props.onAdjust(text.trim());
+    setFeedback('');
+  };
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const byId = new Map(tracks.map((t) => [t.id, t]));
   const ready = tracks.filter((t) => t.status === 'ready').length;
 
@@ -77,6 +87,43 @@ export function SetPlanner(props: SetPlannerProps) {
         <span className="library-hint">Describe the vibe. The plan then decides what plays next.</span>
       </div>
       <div className="planner-body">
+        {plan && (
+          <div className={`plan-adjust${props.live ? ' live' : ''}`}>
+            <strong>{props.live ? 'Mid-set: how is it going?' : 'Change the plan'}</strong>
+            <div className="quick-changes">
+              {QUICK_CHANGES.map((q) => (
+                <button key={q.label} type="button" className="chip strong" disabled={props.adjusting} onClick={() => adjust(q.feedback)}>
+                  {q.label}
+                </button>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                adjust(feedback);
+              }}
+            >
+              <input
+                value={feedback}
+                onChange={(e) => setFeedback(e.target.value)}
+                placeholder="Or say what's happening, e.g. the crowd loves the vocal tracks, 30 minutes left"
+                aria-label="Change for the rest of the set"
+              />
+              <button className="btn add" type="submit" disabled={props.adjusting || !feedback.trim()}>
+                {props.adjusting ? 'Updating…' : 'Update plan'}
+              </button>
+            </form>
+            {plan.adjustments && plan.adjustments.length > 0 && (
+              <ul className="adjustments">
+                {plan.adjustments.slice(-3).map((a) => (
+                  <li key={a.at}>
+                    <span>{clock(a.at)}</span> {a.feedback}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <form
           className="plan-form"
           onSubmit={(e) => {
@@ -112,7 +159,7 @@ export function SetPlanner(props: SetPlannerProps) {
               ))}
             </select>
             <button className="btn add" type="submit" disabled={planning || !vibe.trim() || ready === 0}>
-              {planning ? 'Planning…' : '✦ Plan set'}
+              {planning ? 'Planning…' : plan ? '✦ New plan' : '✦ Plan set'}
             </button>
           </div>
           {ready === 0 && <span className="plan-note">Add some analyzed tracks to your collection first.</span>}

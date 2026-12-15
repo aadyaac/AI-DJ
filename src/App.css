@@ -195,9 +195,16 @@ select {
   color: var(--muted);
 }
 
-.coach-next .btn {
+.coach-next .next-actions {
   grid-column: 2;
   grid-row: 1 / span 3;
+  display: grid;
+  gap: 4px;
+}
+
+.btn.adjust {
+  border-color: var(--violet);
+  color: var(--violet);
 }
 
 .coach-tips {
@@ -1224,4 +1231,74 @@ tr.suggested td {
 
 .planner tr.played td {
   opacity: 0.45;
+}
+
+/* Mid-set changes */
+.plan-adjust {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.plan-adjust.live {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--panel-2), var(--panel-2)) padding-box,
+    var(--gradient) border-box;
+  border: 1px solid transparent;
+}
+
+.quick-changes {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip.strong {
+  color: var(--text);
+  font-weight: 600;
+  padding: 5px 12px;
+}
+
+.chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.plan-adjust form {
+  display: flex;
+  gap: 8px;
+}
+
+.plan-adjust input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.plan-adjust input:focus {
+  outline: none;
+  border-color: var(--violet);
+}
+
+.adjustments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.adjustments span {
+  color: var(--violet);
+  font-variant-numeric: tabular-nums;
+  margin-right: 6px;
 }

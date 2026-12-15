@@ -2,7 +2,7 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 4 of 5 — describe the vibe and the AI plans your set; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you.**
+**Status: step 4 of 5 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you.**
 
 ## What works now
 
@@ -16,6 +16,17 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - The plan shows an energy chart (bars: each track's energy; dashed line: where the set should be) and a table you can load from.
 - **The plan decides what's next.** The coach and Auto follow it step by step; once it's used up (or if what's playing isn't in it), the app goes back to picking by itself. The plan is saved between visits.
 - **Without Claude set up**, it still works: a simpler planner reads words like *chill*, *build*, *peak* and *wind down* from your description and follows that energy shape.
+
+### Change the plan mid-set
+- While a plan is running, tell it how the room is going: tap **More energy**, **Bring it down**, **Keep this vibe**, **Change it up** or **Wrap up soon**, or type anything ("the crowd loves the vocal tracks", "30 minutes left"). The coach's **✦ Adjust** button takes you there.
+- **Claude re-plans only the rest of the set.** It knows:
+  - what has played
+  - what's on now and how long it has left
+  - how much time the set has left
+  - your original vibe and your note
+- The first new track mixes from the one playing, and the energy moves over a track or two instead of jumping.
+- Played tracks stay at the top of the plan as history. Your changes are listed with their times. A track already waiting on the other deck is swapped if the new plan wants something else.
+- **Without Claude**, an offline version shifts the energy from where the set is now: up, down, held, or towards an ending.
 
 ### What to play next
 - **Best next track:** every track in your collection is scored against what's playing:
@@ -150,7 +161,7 @@ On the generated test songs, tempo is detected to within 0.3 BPM and the key cor
 1. ~~Music library with tempo, key and energy analysis~~
 2. ~~Two decks: play, cue, tempo, sync, EQ, crossfader~~
 3. ~~Auto DJ: picks the next track, coaches the transition, or does it for you~~
-4. ~~AI set planning: describe the vibe and Claude plans the set~~ (still to come: adapting the plan mid-set, e.g. "the crowd wants more energy")
+4. ~~AI set planning: describe the vibe and Claude plans the set, then adapts it mid-set ("the crowd wants more energy")~~
 5. **Phone app polish, and Planner mode:** build and queue sets from Spotify or Apple Music playlists.
 
 **Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode will plan sets from those libraries but play songs one after another without overlapping them.

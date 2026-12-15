@@ -12,7 +12,7 @@ import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './libr
 import type { Track } from './types';
 import { rankNext } from './music/picker';
 import { nextStep, type SetPlan } from './music/setPlan';
-import { loadSavedPlan, makePlan, savePlan } from './library/planner';
+import { adaptPlan, loadSavedPlan, makePlan, savePlan } from './library/planner';
 import { SetPlanner } from './components/SetPlanner';
 
 // A track chosen to play next, with the reason shown to the DJ.
@@ -44,6 +44,7 @@ export default function App() {
   const [upNext, setUpNext] = useState<Choice | null>(null); // last track picked for the next deck
   const [plan, setPlanState] = useState<SetPlan | null>(() => loadSavedPlan());
   const [planning, setPlanning] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
   const [view, setView] = useState<'collection' | 'plan'>('collection');
   const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
   const autoLoading = useRef(false);
@@ -247,6 +248,42 @@ export default function App() {
     }
   };
 
+  // Mid-set change: re-plan what hasn't played yet.
+  const runAdapt = async (feedback: string) => {
+    if (!plan) return;
+    setAdjusting(true);
+    try {
+      const playedIds = engine.history.map((h) => h.id);
+      const playedSet = new Set(playedIds);
+      const asTrack = (id: string) => {
+        const t = ready.find((r) => r.id === id);
+        return t ? { id: t.id, title: t.title, analysis: t.analysis! } : null;
+      };
+      const nowPlaying = out.playing && out.track ? asTrack(out.track.id) : null;
+      const started = engine.history[0]?.at;
+      const next = await adaptPlan(plan, feedback, {
+        playedIds,
+        nowPlaying,
+        secondsLeft: out.track ? (out.duration - out.position) / out.rate : 0,
+        minutesLeft: plan.minutes !== null ? plan.minutes - (started ? (Date.now() - started) / 60000 : 0) : null,
+        available: ready.filter((t) => !playedSet.has(t.id)).map((t) => ({ id: t.id, title: t.title, analysis: t.analysis! })),
+        energyOf: (id) => ready.find((t) => t.id === id)?.analysis?.energy ?? 5,
+        titleOf,
+      });
+      setPlanState(next);
+      savePlan(next);
+      setSkipped(new Set());
+      // A track waiting on the other deck from the old plan: swap in the new next one.
+      const step = out.track ? nextStep(next, out.track.id, playedSet) : null;
+      if (step && inc.track && !inc.playing && !inc.finished && inc.track.id !== step.step.trackId && !engine.transition) {
+        const ok = await loadOntoDeck(inc.id, step.step.trackId);
+        if (ok) setUpNext({ id: step.step.trackId, title: titleOf(step.step.trackId), reason: `Plan #${step.index + 1}: ${step.step.why}` });
+      }
+    } finally {
+      setAdjusting(false);
+    }
+  };
+
   // With a plan and nothing loaded yet: offer its first track.
   const planStart = plan && !out.track ? plan.steps.find((s) => ready.some((t) => t.id === s.trackId)) : null;
 
@@ -302,7 +339,7 @@ export default function App() {
       </header>
 
       <ScrollingWaveforms engine={engine} />
-      <TransitionCoach engine={engine} nextUp={nextUp} />
+      <TransitionCoach engine={engine} nextUp={nextUp} onAdjust={plan ? () => setView('plan') : null} />
 
       <main className="decks">
         <DeckPanel engine={engine} id={1} loading={loading[0]} />
@@ -320,6 +357,9 @@ export default function App() {
           lockedDecks={[engine.decks[0].playing, engine.decks[1].playing]}
           nextId={waiting?.id ?? (freeDeck ? suggestion?.id : planStart?.trackId) ?? null}
           onPlan={(vibe, minutes) => void runPlan(vibe, minutes)}
+          adjusting={adjusting}
+          live={engine.decks.some((d) => d.playing)}
+          onAdjust={(feedback) => void runAdapt(feedback)}
           onClear={() => {
             setPlanState(null);
             savePlan(null);

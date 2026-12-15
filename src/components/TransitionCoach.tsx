@@ -14,7 +14,15 @@ export interface NextUp {
 
 // The banner that tells you when to bring in the next track and what to do
 // during the blend, and which track should come next.
-export function TransitionCoach({ engine, nextUp }: { engine: AudioEngine; nextUp: NextUp | null }) {
+export function TransitionCoach({
+  engine,
+  nextUp,
+  onAdjust,
+}: {
+  engine: AudioEngine;
+  nextUp: NextUp | null;
+  onAdjust: (() => void) | null; // open the set plan to change it mid-set
+}) {
   const [view, setView] = useState<CoachView>(() => engine.coachView());
   const key = useRef('');
   const bar = useRef<HTMLDivElement>(null);
@@ -60,11 +68,18 @@ export function TransitionCoach({ engine, nextUp }: { engine: AudioEngine; nextU
           <span className="label">{nextUp.picked ? `Up next on Deck ${nextUp.deck}` : 'Best next track'}</span>
           <strong>{nextUp.title}</strong>
           <span className="reason">{nextUp.reason}</span>
-          {nextUp.action && (
-            <button className="btn small" onClick={nextUp.onAction}>
-              {nextUp.action}
-            </button>
-          )}
+          <div className="next-actions">
+            {nextUp.action && (
+              <button className="btn small" onClick={nextUp.onAction}>
+                {nextUp.action}
+              </button>
+            )}
+            {onAdjust && (
+              <button className="btn small adjust" onClick={onAdjust} title="Change the plan for the rest of the set">
+                ✦ Adjust
+              </button>
+            )}
+          </div>
         </div>
       )}
       {view.tips.length > 0 && (

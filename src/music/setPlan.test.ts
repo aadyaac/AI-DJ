@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { energyCurve, localPlan, nextStep, type PlanTrack, type SetPlan } from './setPlan';
+import { adaptLocal, energyCurve, localPlan, mergeAdapted, nextStep, requestedEnergy, requestedMinutes, type PlanTrack, type SetPlan } from './setPlan';
 import type { TrackAnalysis } from '../types';
 
 function track(id: string, bpm: number, camelot: string, energy: number): PlanTrack {
@@ -79,5 +79,61 @@ describe('nextStep', () => {
   });
   it('ends when the plan is done', () => {
     expect(nextStep(plan, 'd', new Set(['a', 'b', 'c', 'd']))).toBeNull();
+  });
+});
+
+describe('adapting mid-set', () => {
+  const lib = [
+    track('a', 120, '8A', 3),
+    track('b', 121, '9A', 4),
+    track('c', 122, '9A', 6),
+    track('d', 124, '10A', 8),
+    track('e', 125, '10A', 9),
+    track('f', 123, '9A', 5),
+  ];
+  const plan: SetPlan = {
+    vibe: 'steady groove', minutes: null, summary: '', source: 'local', createdAt: 0,
+    steps: ['a', 'b', 'c', 'd', 'e', 'f'].map((trackId) => ({ trackId, why: 'old', energyTarget: 5 })),
+  };
+
+  it('reads what the DJ asks for', () => {
+    expect(requestedEnergy('The crowd wants more energy', 5)).toBe(8);
+    expect(requestedEnergy('bring it down a bit', 7)).toBe(4);
+    expect(requestedEnergy('keep this vibe', 6)).toBe(6);
+    expect(requestedEnergy('play some vocals', 6)).toBeNull();
+    expect(requestedMinutes('only 30 minutes left')).toBe(30);
+    expect(requestedMinutes('we have an hour')).toBe(60);
+  });
+
+  it('raises the energy from where the set is', () => {
+    const now = lib[2]; // energy 6
+    const rest = lib.filter((t) => !['a', 'b', 'c'].includes(t.id));
+    const update = adaptLocal(plan, 'more energy please', rest, now, null);
+    const first = lib.find((t) => t.id === update.steps[0].trackId)!;
+    expect(first.analysis.energy).toBeGreaterThanOrEqual(8);
+    expect(update.summary).toMatch(/raising/);
+  });
+
+  it('brings it down', () => {
+    const now = lib[4]; // energy 9
+    const rest = lib.filter((t) => ['a', 'b', 'c', 'f'].includes(t.id));
+    const update = adaptLocal(plan, 'bring it down', rest, now, null);
+    const energies = update.steps.map((s) => lib.find((t) => t.id === s.trackId)!.analysis.energy);
+    expect(Math.max(...energies.slice(-2))).toBeLessThanOrEqual(6);
+  });
+
+  it('keeps what has played and replaces the rest', () => {
+    const merged = mergeAdapted(
+      plan,
+      ['a', 'c'],
+      { summary: 'new', steps: [{ trackId: 'e', why: 'new', energyTarget: 9 }, { trackId: 'c', why: 'dup', energyTarget: 9 }] },
+      'more energy',
+      'claude',
+      () => 5,
+    );
+    expect(merged.steps.map((s) => s.trackId)).toEqual(['a', 'c', 'e']);
+    expect(merged.steps[0].why).toBe('old');
+    expect(merged.adjustments?.[0].feedback).toBe('more energy');
+    expect(nextStep(merged, 'c', new Set(['a', 'c']))?.step.trackId).toBe('e');
   });
 });
