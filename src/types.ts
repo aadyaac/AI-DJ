@@ -12,7 +12,15 @@ export interface TrackAnalysis {
   energy: number; // 1..10, a rough guide combining loudness and danceability
   loudnessDb: number; // average loudness (RMS), dBFS
   duration: number; // seconds
+  // Added in analysis version 2 (older saved tracks are re-analysed):
+  grid?: { anchor: number; period: number }; // precise steady beat grid, seconds
+  downbeat?: number; // time of a "one" of the bar, seconds
+  gridSpread?: number; // how far detected beats sit from the grid (ms); high = tempo wanders
+  version?: number;
 }
+
+// Bump when the analysis changes in a way saved tracks should pick up.
+export const ANALYSIS_VERSION = 2;
 
 export type TrackStatus = 'queued' | 'analyzing' | 'ready' | 'error';
 

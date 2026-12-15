@@ -37,23 +37,30 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - With a set plan, the plan's next track comes first.
 - The pick shows in the coach banner with the reason (e.g. "relative key (8B→8A), 3.2% tempo change, energy up (6→7)") and is marked **★ Next** in the collection. Click **Load** to put it on the free deck.
 - **With AUTO on**, the app loads the pick onto the free deck by itself, including after each transition, so it keeps a set going. **Skip** swaps it for the next-best track.
+- **Your own picks get rated too:** load something yourself and the banner says how well it mixes (Great / Good / OK / Weak match, and why). If there's a clearly better track, it names it with a **Swap** button.
 
 ### When to transition
-- **Song sections:** each track is split into 8-bar phrases and labelled **INTRO**, **DROP**, **BREAK** and **OUTRO** from its loudness and bass. The sections show as colored bands on the waveforms.
-- **Mix-out point:** the app picks where to start the next track (usually where the outro starts) and marks it with **MIX ▶** on the waveforms.
+- **Precise beat grid:** the beat tracker's tempo is often a few tenths of a BPM out, which makes two synced tracks drift apart within a few bars. The app fits its own grid to the detected beats (accurate to a few hundredths of a BPM), and checks the kicks so the grid isn't half a beat out.
+- **Bars and phrases:** it finds the "one" of each bar (where chords and bass notes change) and where the 8-bar phrases start, even when a song opens with a few bars of lead-in. Tracks start on their first full phrase, so the two tracks' phrases line up.
+- **Song sections:** each track is split into phrases and labelled **INTRO**, **DROP**, **BREAK** and **OUTRO** from its loudness and bass. The sections show as colored bands on the waveforms.
+- **Mix-out point:** the app picks where to start the next track and marks it with **MIX ▶** on the waveforms.
+- **Three kinds of transition**, picked per pair of tracks:
+  - **long blend** (8–32 bars) when both tracks have quiet DJ-style ends: crossfade over the outro and intro, swapping the bass halfway
+  - **quick blend** (4–8 bars) when either starts or ends at full energy, like most pop and hip-hop: the new track's vocals and melody come in gradually, so two vocals never fight for long
+  - **filter cut** when the tempos are more than 6% apart, or a tempo wanders (live drums): the old track is filtered out over two bars and the new one drops in on the bar
 - **Coach banner** under the waveforms:
   - "Start Deck 2 in 12 bars", with the time left
   - a 4-3-2-1 beat countdown in the last bar, then **GO**
   - tips: press SYNC, turn the incoming LOW down, and warnings when keys or tempos clash
   - during the blend: a progress line, when to swap the bass, and when to fade out
   - if you miss the point, it moves you to the next phrase
-- **AUTO:** the app does the transition itself:
-  - starts the next track on the mix-out bar, synced and bar-aligned
-  - moves the crossfader across the blend
-  - swaps the bass halfway
-  - stops the old track
-  - if the tempos are too far apart to sync (more than 6%), it starts the next track at its own speed and cuts over in one bar instead
-  - Moving the crossfader yourself takes over.
+- **AUTO** does it all for you:
+  - press it with nothing loaded and it starts the set (the plan's first track, or a warm-up track)
+  - it keeps the other deck loaded with the best next track
+  - it runs each transition: starting the next track synced and on the phrase, moving the crossfader and EQ, swapping the bass, and stopping the old track
+  - if a track ends before it could mix, it starts the next one straight away
+  - moving the crossfader yourself takes over
+- **Auto-gain and limiter:** every track is trimmed to about the same loudness when it loads, and a limiter on the output stops two loud tracks from distorting during a blend.
 
 ### Decks and mixer
 - **Two decks** with play/pause, CUE, a ±16% tempo slider, and a spinning platter showing the tempo change.
@@ -68,7 +75,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
   - a whole-track overview under each deck that you click to jump
   - colors run from pink for bass-heavy sound to blue for bright sound
 - **Beat counter** showing where each deck is in the 4-beat bar.
-- **Mixer:** trim, 3-band EQ (HI, MID, LOW; turn LOW all the way down to cut the bass), channel faders, level meters, a crossfader and master volume.
+- **Mixer:** trim (set automatically on load), 3-band EQ (HI, MID, LOW; turn LOW all the way down to cut the bass), a FILTER knob (left muffles, right thins out), channel faders, level meters, a crossfader and master volume.
 - **Keyboard:** Z = cue, X = play for deck 1; N = cue, M = play for deck 2.
 - **Quantize (Q):** cue points snap to the nearest beat.
 

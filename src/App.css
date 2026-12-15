@@ -1061,9 +1061,12 @@ tr.rate-poor {
     column-gap: 6px;
     align-content: start;
   }
-  .channel .fader {
+  .channel .fader,
+  .channel .filter-knob {
     grid-column: 1 / -1;
     justify-self: center;
+  }
+  .channel .fader {
     height: 72px;
   }
   .mixer {

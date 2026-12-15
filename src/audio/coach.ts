@@ -5,10 +5,12 @@
 import { mixAdvice, parseCamelot, tempoDifference, MAX_TEMPO_CHANGE } from '../music/camelot';
 import {
   BEATS_PER_BAR,
-  PHRASE_BARS,
+  CUT_LEAD_BARS,
   barAt,
   barTime,
+  nextPhrase,
   planTransition,
+  type BlendStyle,
   type Structure,
   type TransitionPlan,
 } from './structure';
@@ -24,6 +26,12 @@ export interface DeckView {
   bpm: number; // track's own tempo
   camelot: string | null;
   structure: Structure | null;
+  steady: boolean; // false if the tempo wanders (live drums), so syncing won't hold
+}
+
+// Too far apart in tempo, or a tempo that wanders: cut instead of blending.
+export function needsCut(outBpmNow: number, out: { steady: boolean }, inc: { bpm: number; steady: boolean }): boolean {
+  return tempoDifference(outBpmNow, inc.bpm) > MAX_TEMPO_CHANGE || !out.steady || !inc.steady;
 }
 
 // A blend in progress, from one playing deck into the other.
@@ -36,6 +44,7 @@ export interface ActiveTransition {
   auto: boolean; // the app is doing the crossfader and EQ
   swapped: boolean;
   startX: number; // crossfader position when the blend started
+  style: BlendStyle;
 }
 
 export type CoachTone = 'idle' | 'plan' | 'soon' | 'go' | 'mix' | 'done' | 'late';
@@ -64,10 +73,23 @@ function plural(n: number, word: string): string {
 // passed (by more than a bar), the next phrase. Null if the track is about
 // to end.
 export function mixTarget(out: Structure, plan: TransitionPlan, barNow: number): number | null {
-  if (barNow < plan.mixOutBar + 1) return plan.mixOutBar;
-  const next = Math.ceil(barNow / PHRASE_BARS) * PHRASE_BARS;
-  if (next + BEATS_PER_BAR > out.bars) return null;
+  // A cut filters the old track out for two bars first, so it needs that much warning.
+  const lead = plan.style === 'cut' ? CUT_LEAD_BARS : 0;
+  if (barNow < plan.mixOutBar + (lead ? 0.25 : 1)) return plan.mixOutBar;
+  const next = nextPhrase(out, barNow + lead);
+  if (next + Math.min(plan.bars, BEATS_PER_BAR) > out.bars) {
+    // No whole phrase left: any bar will do, as long as there's room to mix.
+    const bar = Math.ceil(barNow + lead);
+    return bar + 1 <= out.bars ? bar : null;
+  }
   return next;
+}
+
+// How the blend will go, in a few words.
+export function styleWords(plan: TransitionPlan): string {
+  if (plan.style === 'cut') return 'filter out the old track for 2 bars, then drop the new one on the bar';
+  if (plan.style === 'short') return `quick ${plan.bars}-bar blend, swapping the bass halfway`;
+  return `blend for ${plan.bars} bars, swapping the bass halfway`;
 }
 
 function pairTips(out: DeckView, inc: DeckView, auto: boolean): string[] {
@@ -157,7 +179,8 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
     };
   }
 
-  const plan = planTransition(s, inc?.structure ?? null);
+  const cut = inc?.title ? needsCut(out.bpm * out.rate, out, inc) : false;
+  const plan = planTransition(s, inc?.structure ?? null, { cut });
   if (!plan) return { ...base, headline: `Deck ${out.id}'s track is very short`, detail: 'Mix whenever you like.' };
   const target = mixTarget(s, plan, out.playing ? barNow : 0);
   const marker =
@@ -204,22 +227,23 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
   }
 
   const tips = pairTips(out, inc, auto);
-  const cut = tempoDifference(out.bpm * out.rate, inc.bpm) > MAX_TEMPO_CHANGE;
   if (auto) {
     tips.unshift(
       cut
-        ? `Auto is on: the tempos are too far apart to blend, so Deck ${inc.id} will start on the bar and cut straight over.`
-        : `Auto is on: Deck ${inc.id} will start by itself, synced, and blend for ${plan.bars} bars.`,
+        ? `Auto is on: ${!out.steady || !inc.steady ? "one tempo wanders, so syncing won't hold" : 'the tempos are too far apart to blend'}. It will filter Deck ${out.id} out and drop Deck ${inc.id} on the bar.`
+        : `Auto is on: Deck ${inc.id} will start by itself, synced, for a ${styleWords(plan)}.`,
     );
+  } else if (plan.style === 'short' && !cut) {
+    tips.push(`One of these tracks has no quiet intro or outro, so keep the blend short (${plan.bars} bars) to avoid two vocals at once.`);
   }
-  else if (inc.low > -0.5) tips.push(`Turn Deck ${inc.id}'s LOW down before you start, so the basslines don't clash.`);
+  if (!auto && !cut && inc.low > -0.5) tips.push(`Turn Deck ${inc.id}'s LOW down before you start, so the basslines don't clash.`);
 
   if (beatsLeft <= 0) {
     return {
       ...base,
       tone: 'go',
       headline: auto ? `Starting Deck ${inc.id}…` : `GO: press play on Deck ${inc.id}`,
-      detail: cut ? 'Cut straight over on this bar.' : `Blend for ${plan.bars} bars, swapping the bass halfway.`,
+      detail: cut ? 'Drop it on this bar and cut straight over.' : `${styleWords(plan)[0].toUpperCase()}${styleWords(plan).slice(1)}.`,
       tips,
       marker,
     };
@@ -231,7 +255,7 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
       beatsLeft <= BEATS_PER_BAR
         ? `Get ready to start Deck ${inc.id}`
         : `Start Deck ${inc.id} in ${plural(barsLeft, 'bar')}`,
-    detail: `${late ? 'Missed the outro, so the next phrase is at' : 'Mix out at'} ${formatClock(targetTime)}, in ${formatClock(secondsLeft)}. ${cut ? 'Cut over on the bar.' : `Blend for ${plan.bars} bars.`}`,
+    detail: `${late ? 'Missed the outro, so the next phrase is at' : 'Mix out at'} ${formatClock(targetTime)}, in ${formatClock(secondsLeft)}. ${cut ? 'Cut over on the bar.' : plan.style === 'short' ? `Quick ${plan.bars}-bar blend.` : `Blend for ${plan.bars} bars.`}`,
     tips,
     countdown: beatsLeft <= BEATS_PER_BAR ? Math.ceil(beatsLeft - 1e-6) : null,
     marker,

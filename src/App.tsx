@@ -9,8 +9,8 @@ import { ScrollingWaveforms } from './components/Waveforms';
 import { TransitionCoach } from './components/TransitionCoach';
 import { useEngine } from './hooks';
 import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './library/store';
-import type { Track } from './types';
-import { rankNext } from './music/picker';
+import { ANALYSIS_VERSION, type Track } from './types';
+import { matchWord, rankNext, scoreNext } from './music/picker';
 import { nextStep, type SetPlan } from './music/setPlan';
 import { adaptPlan, loadSavedPlan, makePlan, savePlan } from './library/planner';
 import { SetPlanner } from './components/SetPlanner';
@@ -48,6 +48,9 @@ export default function App() {
   const [view, setView] = useState<'collection' | 'plan'>('collection');
   const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
   const autoLoading = useRef(false);
+  // Bumped when an automatic load finishes, so the screen (and the Auto
+  // checks below, which run after each render) catch up straight away.
+  const [, setAutoDone] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const update = useCallback((id: string, patch: Partial<Track>) => {
@@ -72,7 +75,9 @@ export default function App() {
     [update],
   );
 
-  // Load the saved library, and finish analysing anything that was interrupted.
+  // Load the saved library, and finish analysing anything that was
+  // interrupted. Tracks analysed by an older version are quietly analysed
+  // again (they stay usable meanwhile) to pick up the precise beat grid.
   useEffect(() => {
     void loadTracks().then(async (saved) => {
       setTracks(saved);
@@ -80,10 +85,13 @@ export default function App() {
         if (t.status === 'queued' || t.status === 'analyzing') {
           const file = await loadAudio(t.id);
           if (file) runAnalysis(t.id, file);
+        } else if (t.status === 'ready' && t.analysis?.version !== ANALYSIS_VERSION) {
+          const file = await loadAudio(t.id);
+          if (file) void analyzeFile(t.id, file).then((analysis) => update(t.id, { analysis }), () => undefined);
         }
       }
     });
-  }, [runAnalysis]);
+  }, [runAnalysis, update]);
 
   const addFiles = useCallback(
     async (list: FileList | File[]) => {
@@ -170,7 +178,8 @@ export default function App() {
   // Picking the next track. The free deck is the one that isn't playing:
   // empty, or just mixed out of.
   const { out, inc } = engine.pair();
-  const freeDeck = out.track && !inc.playing && (!inc.track || inc.finished) ? inc : null;
+  const incFree = engine.needsTrack(inc);
+  const freeDeck = out.track && !inc.playing && incFree ? inc : null;
   const ready = tracks.filter((t) => t.status === 'ready' && t.analysis);
   const played = new Set(engine.history.map((h) => h.id));
   const titleOf = (id: string) => tracks.find((t) => t.id === id)?.title ?? '';
@@ -194,13 +203,56 @@ export default function App() {
       ready.map((t) => ({ id: t.id, title: t.title, analysis: t.analysis! })),
       { played, exclude, recentKeys: engine.history.slice(-2).map((h) => h.camelot) },
     );
-    for (const r of ranked) if (!list.some((c) => c.id === r.id)) list.push(r);
+    for (const r of ranked) {
+      if (!list.some((c) => c.id === r.id)) list.push({ id: r.id, title: r.title, reason: `${matchWord(r.score)}: ${r.reason}` });
+    }
     return list;
   };
-  const excludeNow = new Set([...skipped, ...(inc.track && !inc.finished ? [inc.track.id] : [])]);
+  const excludeNow = new Set([...skipped, ...(inc.track && !incFree ? [inc.track.id] : [])]);
   const suggestion = candidates(excludeNow)[0] ?? null;
   // A pick that's loaded and waiting on the other deck (it can be skipped).
-  const waiting = upNext && inc.track?.id === upNext.id && !inc.playing && !inc.finished ? upNext : null;
+  const waiting = upNext && inc.track?.id === upNext.id && !inc.playing && !incFree ? upNext : null;
+  // A track the DJ loaded themselves: rate it, and offer a better one if
+  // there clearly is one.
+  const ownPick =
+    !waiting && out.track && inc.track && !inc.playing && !incFree && inc.track.id !== out.track.id
+      ? scoreNext(
+          { id: out.track.id, analysis: out.track.analysis, bpmNow: out.bpm },
+          { id: inc.track.id, title: inc.track.title, analysis: inc.track.analysis },
+          engine.history.slice(-2).map((h) => h.camelot),
+        )
+      : null;
+  const better =
+    ownPick && suggestion
+      ? (() => {
+          const s = ready.find((t) => t.id === suggestion.id);
+          if (!s || !out.track) return null;
+          const score = scoreNext(
+            { id: out.track.id, analysis: out.track.analysis, bpmNow: out.bpm },
+            { id: s.id, title: s.title, analysis: s.analysis! },
+          ).score;
+          // Plan steps always count as better: the set was planned that way.
+          return suggestion.reason.startsWith('Plan #') || score > ownPick.score + 0.15 ? suggestion : null;
+        })()
+      : null;
+
+  // Auto with nothing loaded: start with the plan's first track, or a
+  // warm-up track (the lowest energy), and play it.
+  useEffect(() => {
+    if (!engine.autoMix || engine.decks.some((d) => d.track) || !ready.length || autoLoading.current) return;
+    const first =
+      (plan && plan.steps.find((s) => ready.some((t) => t.id === s.trackId))?.trackId) ??
+      [...ready].sort((a, b) => a.analysis!.energy - b.analysis!.energy || a.addedAt - b.addedAt)[0].id;
+    autoLoading.current = true;
+    void loadOntoDeck(1, first)
+      .then((ok) => {
+        if (ok && engine.autoMix) engine.setAutoMix(true); // starts it
+      })
+      .finally(() => {
+        autoLoading.current = false;
+        setAutoDone((n) => n + 1);
+      });
+  });
 
   // Auto mode: load the best next track as soon as a deck is free.
   useEffect(() => {
@@ -215,6 +267,7 @@ export default function App() {
       })
       .finally(() => {
         autoLoading.current = false;
+        setAutoDone((n) => n + 1);
       });
   });
 
@@ -287,8 +340,22 @@ export default function App() {
   // With a plan and nothing loaded yet: offer its first track.
   const planStart = plan && !out.track ? plan.steps.find((s) => ready.some((t) => t.id === s.trackId)) : null;
 
+  const swapForBetter = () => {
+    if (!better) return;
+    void loadOntoDeck(inc.id, better.id).then((ok) => ok && setUpNext(better));
+  };
+
   const nextUp = waiting
     ? { title: waiting.title, reason: waiting.reason, deck: inc.id, action: 'Skip', onAction: skip, picked: true }
+    : ownPick
+      ? {
+          title: ownPick.title,
+          reason: `${matchWord(ownPick.score)}: ${ownPick.reason}${better ? `. Better: ${better.title}` : ''}`,
+          deck: inc.id,
+          action: better ? 'Swap' : null,
+          onAction: swapForBetter,
+          picked: true,
+        }
     : suggestion && freeDeck
       ? {
           title: suggestion.title,

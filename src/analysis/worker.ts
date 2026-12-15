@@ -9,7 +9,9 @@ import Essentia from 'essentia.js/dist/essentia.js-core.es.js';
 import { EssentiaWASM } from 'essentia.js/dist/essentia-wasm.es.js';
 import { toCamelot, formatCamelot, type Scale } from '../music/camelot';
 import { ANALYSIS_SAMPLE_RATE } from './decode';
-import type { TrackAnalysis } from '../types';
+import { fitGrid } from '../audio/beats';
+import { bassEnvelope, chooseBeatPhase, envelope, findDownbeat } from './rhythm';
+import { ANALYSIS_VERSION, type TrackAnalysis } from '../types';
 
 export interface AnalyzeRequest {
   id: string;
@@ -53,7 +55,16 @@ export function analyze(samples: Float32Array, duration: number): TrackAnalysis 
     rhythm.ticks.delete?.();
     rhythm.estimates?.delete?.();
     rhythm.bpmIntervals?.delete?.();
-    const bpm = Math.round(normalizeBpm(rhythm.bpm) * 10) / 10;
+    // A precise grid: the tracker's tempo can be a few tenths of a BPM out,
+    // which makes synced tracks drift apart audibly within a few bars.
+    const fitted = fitGrid(beats, rhythm.bpm);
+    const bass = bassEnvelope(samples, ANALYSIS_SAMPLE_RATE);
+    const anchor = chooseBeatPhase(bass, envelope(samples, ANALYSIS_SAMPLE_RATE, null), duration, fitted, fitted.alternate);
+    // Out-of-range readings are half or double time: the grid follows.
+    const factor = normalizeBpm(60 / fitted.period) / (60 / fitted.period);
+    const grid = { anchor, period: fitted.period / factor };
+    const downbeat = findDownbeat(samples, ANALYSIS_SAMPLE_RATE, bass, grid);
+    const bpm = Math.round((60 / grid.period) * 100) / 100;
 
     // Key. The "edma" profile is tuned for electronic and pop music.
     const keyResult = essentia.KeyExtractor(
@@ -83,6 +94,10 @@ export function analyze(samples: Float32Array, duration: number): TrackAnalysis 
       energy,
       loudnessDb: Math.round(loudnessDb * 10) / 10,
       duration,
+      grid: { anchor: Math.round(grid.anchor * 1e5) / 1e5, period: grid.period },
+      downbeat: Math.round(downbeat * 1e4) / 1e4,
+      gridSpread: Math.round(fitted.spread * 10000) / 10,
+      version: ANALYSIS_VERSION,
     };
   } finally {
     signal.delete?.();

@@ -3,7 +3,7 @@
 
 import { beatGrid, nearestBeatTime, type BeatGrid } from './beats';
 import type { Peaks } from './peaks';
-import { analyzeStructure, type Structure } from './structure';
+import { analyzeStructure, phraseEntry, type Structure } from './structure';
 import type { TrackAnalysis } from '../types';
 
 export interface LoadedTrack {
@@ -16,6 +16,9 @@ export interface LoadedTrack {
   structure: Structure;
 }
 
+// Loudness (average RMS) every track is trimmed to on loading.
+const TARGET_LOUDNESS_DB = -13;
+
 // EQ knobs go from -1 (cut, nearly silent) to +1 (boost).
 function eqDb(value: number): number {
   return value >= 0 ? value * 6 : value * 26;
@@ -26,6 +29,7 @@ export class Deck {
   readonly low: BiquadFilterNode;
   readonly mid: BiquadFilterNode;
   readonly high: BiquadFilterNode;
+  readonly filter: BiquadFilterNode; // FILTER knob: low-pass one way, high-pass the other
   readonly fader: GainNode;
   readonly xfade: GainNode;
   readonly meter: AnalyserNode;
@@ -38,6 +42,7 @@ export class Deck {
   synced = false; // follows the other deck's tempo and beats
   finished = false; // was mixed out of; wants a new track
   eq = { low: 0, mid: 0, high: 0 };
+  filterValue = 0; // -1 (low-pass, muffled) .. 0 (off) .. +1 (high-pass, thin)
   trimValue = 0; // -1..1 => -12..+12 dB
   volume = 0.8; // channel fader 0..1
 
@@ -62,12 +67,23 @@ export class Deck {
     this.high = ctx.createBiquadFilter();
     this.high.type = 'highshelf';
     this.high.frequency.value = 3200;
+    this.filter = ctx.createBiquadFilter();
+    this.filter.type = 'lowpass';
+    this.filter.frequency.value = 22000;
+    this.filter.Q.value = 0.9;
     this.fader = ctx.createGain();
     this.xfade = ctx.createGain();
     this.meter = ctx.createAnalyser();
     this.meter.fftSize = 1024;
 
-    this.trim.connect(this.low).connect(this.mid).connect(this.high).connect(this.fader).connect(this.xfade).connect(output);
+    this.trim
+      .connect(this.low)
+      .connect(this.mid)
+      .connect(this.high)
+      .connect(this.filter)
+      .connect(this.fader)
+      .connect(this.xfade)
+      .connect(output);
     this.fader.connect(this.meter);
     this.setVolume(this.volume);
   }
@@ -89,6 +105,12 @@ export class Deck {
     return Math.max(0, Math.min(this.duration, this.offset + (contextTime - this.startedAt) * this.rate));
   }
 
+  // False if the track's tempo wanders (live drums, old recordings), so a
+  // steady beat grid can't keep it in sync with another track.
+  get steady(): boolean {
+    return (this.track?.analysis.gridSpread ?? 0) <= 25;
+  }
+
   // Tempo as currently playing.
   get bpm(): number {
     return this.track ? this.track.analysis.bpm * this.rate : 0;
@@ -99,11 +121,14 @@ export class Deck {
     this.playing = false;
     this.track = track;
     this.finished = false;
-    this.offset = 0;
-    // Start the cue point on the first beat, which is where DJs usually start a track.
-    const first = track.analysis.beats.find((b) => b >= 0) ?? 0;
-    this.cuePoint = Math.max(0, nearestBeatTime(track.grid, first));
+    // Cue at the start of the first full phrase, which is where DJs start a
+    // track so its phrases line up with the one playing.
+    this.cuePoint = Math.max(0, phraseEntry(track.structure));
     this.offset = this.cuePoint;
+    // Auto-gain: bring every track to about the same loudness, so the next
+    // one doesn't come in much louder or quieter.
+    this.setTrim(Math.max(-1, Math.min(1, (TARGET_LOUDNESS_DB - track.analysis.loudnessDb) / 12)));
+    this.setFilter(0);
     this.onChange();
   }
 
@@ -171,10 +196,28 @@ export class Deck {
     this.onChange();
   }
 
-  setEq(band: 'low' | 'mid' | 'high', value: number): void {
+  setEq(band: 'low' | 'mid' | 'high', value: number, quiet = false): void {
     this.eq[band] = value;
     this[band].gain.setTargetAtTime(eqDb(value), this.ctx.currentTime, 0.01);
-    this.onChange();
+    if (!quiet) this.onChange();
+  }
+
+  setFilter(value: number, quiet = false): void {
+    this.filterValue = value;
+    const t = this.ctx.currentTime;
+    if (value < -0.02) {
+      this.filter.type = 'lowpass';
+      // 20 kHz down to about 150 Hz.
+      this.filter.frequency.setTargetAtTime(20000 * Math.pow(150 / 20000, -value), t, 0.01);
+    } else if (value > 0.02) {
+      this.filter.type = 'highpass';
+      // 20 Hz up to about 6 kHz.
+      this.filter.frequency.setTargetAtTime(20 * Math.pow(6000 / 20, value), t, 0.01);
+    } else {
+      this.filter.type = 'lowpass';
+      this.filter.frequency.setTargetAtTime(22000, t, 0.01);
+    }
+    if (!quiet) this.onChange();
   }
 
   setTrim(value: number): void {
@@ -234,7 +277,7 @@ export function makeLoadedTrack(
   buffer: AudioBuffer,
   peaks: Peaks,
 ): LoadedTrack {
-  const grid = beatGrid(analysis.bpm, analysis.beats);
-  const firstBeat = analysis.beats.find((b) => b >= 0) ?? grid.anchor;
-  return { id, title, analysis, buffer, peaks, grid, structure: analyzeStructure(peaks, grid, firstBeat) };
+  const grid = analysis.grid ?? beatGrid(analysis.bpm, analysis.beats);
+  const downbeat = analysis.downbeat ?? analysis.beats.find((b) => b >= 0) ?? grid.anchor;
+  return { id, title, analysis, buffer, peaks, grid, structure: analyzeStructure(peaks, grid, downbeat) };
 }

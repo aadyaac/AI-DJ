@@ -80,6 +80,14 @@ export function scoreNext(now: NowPlaying, c: Candidate, recentKeys: string[] = 
   };
 }
 
+// How good a pick is, in a word or two.
+export function matchWord(score: number): string {
+  if (score >= 0.8) return 'Great match';
+  if (score >= 0.6) return 'Good match';
+  if (score >= 0.4) return 'OK match';
+  return 'Weak match';
+}
+
 // Candidates ranked best first. Tracks in `exclude` (on the decks, skipped)
 // never appear; tracks in `played` only appear once everything else has
 // been played.

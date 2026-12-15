@@ -11,6 +11,9 @@ function Channel({ deck, color }: { deck: Deck; color: string }) {
       <Knob label="HI" value={deck.eq.high} onChange={(v) => deck.setEq('high', v)} color={color} />
       <Knob label="MID" value={deck.eq.mid} onChange={(v) => deck.setEq('mid', v)} color={color} />
       <Knob label="LOW" value={deck.eq.low} onChange={(v) => deck.setEq('low', v)} color={color} />
+      <div className="filter-knob" title="Turn left to muffle (low-pass), right to thin out (high-pass)">
+        <Knob label="FILTER" value={deck.filterValue} onChange={(v) => deck.setFilter(v)} color="var(--violet)" />
+      </div>
       <input
         className="fader"
         type="range"
