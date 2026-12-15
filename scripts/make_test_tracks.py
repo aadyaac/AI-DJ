@@ -1,7 +1,9 @@
 # Usage: python3 scripts/make_test_tracks.py OUTPUT_FOLDER   (needs numpy)
 #
-# Synthetic test songs with a known tempo and key: four-on-the-floor kick,
-# off-beat hi-hat, bass on the root and a chord progression in the key.
+# Synthetic test songs with a known tempo, key and layout: four-on-the-floor
+# kick, off-beat hi-hat, bass on the root and a chord progression in the key.
+# Each song has a 16-bar intro (hi-hats and chords only), a drop, an 8-bar
+# breakdown (chords only), a second drop, and a 16-bar outro like the intro.
 import numpy as np, wave, sys
 SR = 44100
 def note(midi): return 440.0 * 2 ** ((midi - 69) / 12)
@@ -18,18 +20,22 @@ def kick(dur=0.25):
 def hat(dur=0.05):
     t = np.arange(int(dur*SR))/SR
     return 0.15*np.random.default_rng(0).standard_normal(len(t))*np.exp(-t*80)
-def song(bpm, chords, bass_roots, seconds=60):
-    beat = 60/bpm; n = int(seconds*SR); out = np.zeros(n + SR)
+LAYOUT = [(16, 'intro'), (16, 'drop'), (8, 'break'), (16, 'drop'), (16, 'outro')]
+def song(bpm, chords, bass_roots, layout=LAYOUT):
+    beat = 60/bpm; bars = sum(n for n, _ in layout)
+    n = int(bars*4*beat*SR); out = np.zeros(n + SR)
     def add(sig, start):
         i = int(start*SR); out[i:i+len(sig)] += sig[:len(out)-i]
-    b = 0
-    while b*beat < seconds:
-        add(kick(), b*beat); add(hat(), b*beat + beat/2)
+    kinds = [k for count, k in layout for _ in range(count)]
+    for b in range(bars*4):
+        kind = kinds[b//4]
+        full = kind == 'drop'
+        if full: add(kick(), b*beat)
+        if kind != 'break': add(hat(), b*beat + beat/2)
         bar = (b//4) % len(chords)
         if b % 4 == 0:
             for m in chords[bar]: add(tone(note(m), 4*beat, 0.08), b*beat)
-        add(tone(note(bass_roots[bar]), beat*0.9, 0.25, 'sine'), b*beat)
-        b += 1
+        if full: add(tone(note(bass_roots[bar]), beat*0.9, 0.25, 'sine'), b*beat)
     out = out[:n]; out /= np.abs(out).max() * 1.1
     return out
 def save(path, x):

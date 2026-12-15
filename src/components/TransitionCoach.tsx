@@ -1,0 +1,65 @@
+import { useRef, useState } from 'react';
+import type { AudioEngine } from '../audio/engine';
+import type { CoachView } from '../audio/coach';
+import { useAnimationFrame } from '../hooks';
+
+// The banner that tells you when to bring in the next track and what to do
+// during the blend.
+export function TransitionCoach({ engine }: { engine: AudioEngine }) {
+  const [view, setView] = useState<CoachView>(() => engine.coachView());
+  const key = useRef('');
+  const bar = useRef<HTMLDivElement>(null);
+
+  // Work it out every frame, but only re-render when the words change.
+  useAnimationFrame(() => {
+    const v = engine.coachView();
+    const k = [v.tone, v.headline, v.detail, v.tips.join('|'), v.countdown, v.progress ? 1 : 0].join('~');
+    if (k !== key.current) {
+      key.current = k;
+      setView(v);
+    }
+    if (bar.current && v.progress) bar.current.style.width = `${v.progress.value * 100}%`;
+  });
+
+  return (
+    <section className={`coach tone-${view.tone}`} aria-live="polite">
+      <div className="coach-signal">
+        {view.countdown !== null ? (
+          <div className="countdown" aria-label={`${view.countdown} beats`}>
+            {[4, 3, 2, 1].map((n) => (
+              <i key={n} className={n === view.countdown ? 'now' : n > view.countdown! ? 'past' : ''}>
+                {n}
+              </i>
+            ))}
+          </div>
+        ) : (
+          <span className="coach-dot" />
+        )}
+      </div>
+      <div className="coach-text">
+        <strong>{view.headline}</strong>
+        <span>{view.detail}</span>
+        {view.progress && (
+          <div className="coach-progress" title="Blend progress (white mark: bass swap)">
+            <div ref={bar} className="fill" />
+            <div className="swap" style={{ left: `${view.progress.swapAt * 100}%` }} />
+          </div>
+        )}
+      </div>
+      {view.tips.length > 0 && (
+        <ul className="coach-tips">
+          {view.tips.slice(0, 2).map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
+      <button
+        className={`btn auto${engine.autoMix ? ' on' : ''}`}
+        onClick={() => engine.setAutoMix(!engine.autoMix)}
+        title="Auto: start the next track at the right moment and do the blend for you"
+      >
+        AUTO {engine.autoMix ? 'ON' : 'OFF'}
+      </button>
+    </section>
+  );
+}

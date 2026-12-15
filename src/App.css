@@ -41,7 +41,9 @@ select {
 .app {
   height: 100%;
   display: grid;
-  grid-template-rows: auto 150px auto minmax(200px, 1fr);
+  /* top bar, waveforms, coach, decks, library. On short screens the page
+     scrolls rather than squashing the library below ~5 rows. */
+  grid-template-rows: auto 150px auto auto minmax(280px, 1fr);
   gap: 8px;
   padding: 8px;
   background:
@@ -99,6 +101,216 @@ select {
   border-radius: 12px;
   background: var(--panel);
   border: 1px solid var(--line);
+}
+
+.scrolling-waveforms {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.scrolling-waveforms.grabbing {
+  cursor: grabbing;
+}
+
+/* ---------- Transition coach ---------- */
+
+.coach {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+
+.coach-signal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+}
+
+.coach-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.coach-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.coach-text strong {
+  font-size: 16px;
+}
+
+.coach-text > span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.coach-tips {
+  margin: 0;
+  padding-left: 16px;
+  max-width: 36%;
+  color: var(--muted);
+  font-size: 12px;
+  display: grid;
+  gap: 2px;
+}
+
+.countdown {
+  display: flex;
+  gap: 6px;
+}
+
+.countdown i {
+  font-style: normal;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  background: var(--panel-3);
+}
+
+.countdown i.past {
+  opacity: 0.2;
+}
+
+.countdown i.now {
+  background: var(--gradient);
+  color: #0a0a12;
+  transform: scale(1.15);
+  box-shadow: 0 0 16px rgba(255, 95, 210, 0.5);
+}
+
+.coach {
+  position: relative;
+  overflow: hidden;
+}
+
+/* Blend progress: a thin line along the bottom of the banner, so the
+   banner keeps its height and the decks below don't jump. */
+.coach-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--panel-3);
+}
+
+.coach-progress .fill {
+  height: 100%;
+  width: 0;
+  background: var(--gradient);
+}
+
+.coach-progress .swap {
+  position: absolute;
+  bottom: 0;
+  width: 3px;
+  height: 10px;
+  margin-left: -1px;
+  background: #fff;
+}
+
+.coach.tone-plan .coach-dot {
+  background: var(--violet);
+}
+
+.coach.tone-soon {
+  border-color: var(--amber);
+}
+
+.coach.tone-soon .coach-dot {
+  background: var(--amber);
+}
+
+.coach.tone-go {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    var(--gradient) border-box;
+  border: 2px solid transparent;
+  box-shadow: 0 0 24px rgba(255, 95, 210, 0.35);
+  animation: coach-pulse 0.5s ease-in-out infinite alternate;
+}
+
+.coach.tone-go .coach-dot {
+  background: var(--pink);
+}
+
+.coach.tone-go strong {
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 18px;
+}
+
+.coach.tone-mix {
+  border-color: var(--blue);
+}
+
+.coach.tone-mix .coach-dot {
+  background: var(--blue);
+}
+
+.coach.tone-done {
+  border-color: var(--green);
+}
+
+.coach.tone-done .coach-dot {
+  background: var(--green);
+}
+
+.coach.tone-late {
+  border-color: var(--red);
+}
+
+.coach.tone-late .coach-dot {
+  background: var(--red);
+}
+
+@keyframes coach-pulse {
+  from {
+    box-shadow: 0 0 10px rgba(255, 95, 210, 0.25);
+  }
+  to {
+    box-shadow: 0 0 28px rgba(95, 155, 255, 0.55);
+  }
+}
+
+.btn.auto {
+  flex: none;
+  border: 2px solid var(--violet);
+  color: var(--violet);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.btn.auto.on,
+.btn.auto.on:not(:disabled):hover,
+.btn.sync.on:not(:disabled):hover {
+  background: var(--gradient);
+}
+
+.btn.auto.on {
+  background: var(--gradient);
+  border-color: transparent;
+  color: #0a0a12;
+  box-shadow: 0 0 16px rgba(167, 123, 255, 0.45);
 }
 
 .overview {
@@ -717,7 +929,15 @@ tr.rate-poor {
 @media (max-width: 860px) {
   .app {
     height: auto;
-    grid-template-rows: auto 120px auto auto;
+    grid-template-rows: auto 120px auto auto auto;
+  }
+  .coach {
+    flex-wrap: wrap;
+  }
+  .coach-tips {
+    order: 3;
+    max-width: none;
+    width: 100%;
   }
   .decks {
     grid-template-columns: 1fr;
@@ -729,7 +949,7 @@ tr.rate-poor {
     justify-content: center;
   }
   .library {
-    max-height: 70vh;
+    height: 75vh;
   }
   .hint,
   .library-hint {
@@ -740,5 +960,55 @@ tr.rate-poor {
   }
   .key-name {
     display: none;
+  }
+}
+
+/* Laptop screens: tighten the decks so the collection keeps its room. */
+@media (min-width: 861px) and (max-height: 960px) {
+  .app {
+    grid-template-rows: auto 112px auto auto minmax(240px, 1fr);
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .topbar {
+    min-height: 0;
+  }
+  .coach {
+    min-height: 50px;
+    padding: 6px 12px;
+  }
+  .deck {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .overview {
+    height: 36px;
+  }
+  .platter {
+    max-width: 104px;
+  }
+  .btn.cue,
+  .btn.play {
+    width: 50px;
+    height: 50px;
+  }
+  .transport {
+    gap: 8px;
+  }
+  .tempo input {
+    height: 96px;
+  }
+  .channel {
+    grid-template-columns: auto auto;
+    column-gap: 6px;
+    align-content: start;
+  }
+  .channel .fader {
+    grid-column: 1 / -1;
+    justify-self: center;
+    height: 72px;
+  }
+  .mixer {
+    gap: 6px;
   }
 }

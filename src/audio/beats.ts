@@ -47,9 +47,14 @@ export interface SyncResult {
 // How to match `follower` to `leader`: speed it up or down so the tempos are
 // equal (allowing half and double time), then nudge its position so its
 // beats land on the leader's beats.
+//
+// If both tracks give a `downbeat` (the time of a bar's first beat) and the
+// tempos match one to one, it lines up whole bars instead of single beats, so
+// the two tracks' phrases start together.
 export function syncTo(
-  leader: { bpm: number; rate: number; grid: BeatGrid; position: number },
-  follower: { bpm: number; grid: BeatGrid; position: number },
+  leader: { bpm: number; rate: number; grid: BeatGrid; position: number; downbeat?: number },
+  follower: { bpm: number; grid: BeatGrid; position: number; downbeat?: number },
+  beatsPerBar = 4,
 ): SyncResult {
   const leaderBpm = leader.bpm * leader.rate;
   let ratio = 1;
@@ -62,6 +67,15 @@ export function syncTo(
     }
   }
   const rate = (leaderBpm * ratio) / follower.bpm;
+
+  if (ratio === 1 && leader.downbeat !== undefined && follower.downbeat !== undefined) {
+    const leaderBar = frac((leader.position - leader.downbeat) / (leader.grid.period * beatsPerBar));
+    const followerBar = frac((follower.position - follower.downbeat) / (follower.grid.period * beatsPerBar));
+    let diff = leaderBar - followerBar;
+    if (diff > 0.5) diff -= 1;
+    if (diff < -0.5) diff += 1;
+    return { rate, seekBy: diff * follower.grid.period * beatsPerBar, ratio };
+  }
 
   const leaderPhase = frac(beatPosition(leader.grid, leader.position) * ratio);
   const followerPhase = frac(beatPosition(follower.grid, follower.position));

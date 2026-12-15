@@ -3,6 +3,8 @@
 import { Deck, makeLoadedTrack } from './deck';
 import { computePeaks } from './peaks';
 import { syncTo } from './beats';
+import { barAt, planTransition } from './structure';
+import { coach, mixTarget, type ActiveTransition, type CoachView, type DeckView } from './coach';
 import type { TrackAnalysis } from '../types';
 
 export class AudioEngine {
@@ -14,8 +16,18 @@ export class AudioEngine {
   // The deck others sync to: the one most recently started.
   leader: 1 | 2 = 1;
 
+  // Auto mode: the app starts the next track at the right moment and does
+  // the blend (crossfader and bass swap) itself.
+  autoMix = false;
+  // The blend in progress, if any.
+  transition: ActiveTransition | null = null;
+
   private listeners = new Set<() => void>();
   private version = 0;
+  private clockValue = 0;
+  private clockPerf = 0;
+  private held = new Set<1 | 2>(); // decks being dragged on the waveform
+  private coachCache: { at: number; version: number; view: CoachView } | null = null;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -24,7 +36,9 @@ export class AudioEngine {
     this.master.gain.value = this.masterVolume;
     const changed = () => this.emit();
     this.decks = [new Deck(1, this.ctx, this.master, changed), new Deck(2, this.ctx, this.master, changed)];
-    this.setCrossfader(0);
+    this.applyCrossfader(0);
+    // Checks transitions and runs Auto mode. 25 ms is well under a beat.
+    setInterval(() => this.tick(), 25);
   }
 
   deck(id: 1 | 2): Deck {
@@ -42,18 +56,32 @@ export class AudioEngine {
     this.deck(deckId).load(makeLoadedTrack(trackId, title, analysis, buffer, peaks));
   }
 
-  togglePlay(deckId: 1 | 2): void {
+  play(deckId: 1 | 2): void {
     void this.ctx.resume();
     const d = this.deck(deckId);
-    d.togglePlay();
-    // A synced deck lines its beats up with the master as it starts.
-    if (d.playing && d.synced) this.align(deckId, true);
+    if (!d.track || d.playing) return;
+    d.finished = false;
+    d.play();
+    // A synced deck lines its beats (and bars) up with the master as it starts.
+    if (d.synced) this.align(deckId, true);
     // The master deck is the one others follow. It only changes when the
     // current master stops, so starting a synced deck doesn't take over.
     const current = this.deck(this.leader);
-    if (d.playing && (!current.playing || current === d)) this.leader = deckId;
-    if (!d.playing && this.leader === deckId && this.other(deckId).playing) this.leader = deckId === 1 ? 2 : 1;
+    if (!current.playing || current === d) this.leader = deckId;
+    else this.beginTransition(current.id, deckId);
     this.emit();
+  }
+
+  pause(deckId: 1 | 2): void {
+    this.deck(deckId).pause();
+    if (this.leader === deckId && this.other(deckId).playing) this.leader = this.other(deckId).id;
+    this.endTransitionIfStopped();
+    this.emit();
+  }
+
+  togglePlay(deckId: 1 | 2): void {
+    if (this.deck(deckId).playing) this.pause(deckId);
+    else this.play(deckId);
   }
 
   cue(deckId: 1 | 2): void {
@@ -81,14 +109,28 @@ export class AudioEngine {
     const leader = this.other(deckId);
     if (!follower.track || !leader.track || !follower.grid || !leader.grid) return;
     const result = syncTo(
-      { bpm: leader.track.analysis.bpm, rate: leader.rate, grid: leader.grid, position: leader.position },
-      { bpm: follower.track.analysis.bpm, grid: follower.grid, position: follower.position },
+      {
+        bpm: leader.track.analysis.bpm,
+        rate: leader.rate,
+        grid: leader.grid,
+        position: leader.position,
+        downbeat: leader.track.structure.firstDownbeat,
+      },
+      {
+        bpm: follower.track.analysis.bpm,
+        grid: follower.grid,
+        position: follower.position,
+        downbeat: follower.track.structure.firstDownbeat,
+      },
     );
     follower.setRate(result.rate);
     // Beats can only be lined up while both are playing; a stopped synced
     // deck lines up when it starts.
     if (phase && leader.playing && follower.playing && Math.abs(result.seekBy) > 0.002) {
-      follower.seek(follower.position + result.seekBy);
+      let target = follower.position + result.seekBy;
+      // Never jump before the start of the track: go one bar later instead.
+      if (target < 0) target += follower.track.structure.barDuration;
+      follower.seek(target);
     }
   }
 
@@ -103,20 +145,225 @@ export class AudioEngine {
     this.emit();
   }
 
+  // Crossfader moved by the DJ. Takes over from Auto for the current blend.
   setCrossfader(value: number): void {
+    if (this.transition?.auto) this.transition.auto = false;
+    this.applyCrossfader(value);
+  }
+
+  private applyCrossfader(value: number, notify = true): void {
+    const before = this.crossfader;
     this.crossfader = value;
     // Equal-power curve: no dip in volume in the middle.
     const x = ((value + 1) / 2) * (Math.PI / 2);
     const t = this.ctx.currentTime;
     this.decks[0].xfade.gain.setTargetAtTime(Math.cos(x), t, 0.01);
     this.decks[1].xfade.gain.setTargetAtTime(Math.sin(x), t, 0.01);
-    this.emit();
+    // Auto mode moves it every few ms; only redraw the slider when it visibly moves.
+    if (notify || Math.abs(Math.round(before * 50) - Math.round(value * 50)) > 0) this.emit();
   }
 
   setMasterVolume(value: number): void {
     this.masterVolume = value;
     this.master.gain.setTargetAtTime(value, this.ctx.currentTime, 0.01);
     this.emit();
+  }
+
+  // Dragging the waveform: hold the record still (keeping its role as master
+  // or in a blend), move it, and let it go again.
+  hold(deckId: 1 | 2): boolean {
+    const d = this.deck(deckId);
+    const wasPlaying = d.playing;
+    this.held.add(deckId);
+    d.pause();
+    return wasPlaying;
+  }
+
+  release(deckId: 1 | 2, resume: boolean): void {
+    this.held.delete(deckId);
+    const d = this.deck(deckId);
+    if (resume && d.track) {
+      void this.ctx.resume();
+      d.play();
+      // Line the beats back up: the dragged deck to the other if it's synced,
+      // or the synced other deck to it.
+      const other = this.other(deckId);
+      if (d.synced && other.playing) this.align(deckId, true);
+      else if (other.synced && other.playing) this.align(other.id, true);
+    } else {
+      // Let go while stopped: same as pressing pause.
+      if (this.leader === deckId && this.other(deckId).playing) this.leader = this.other(deckId).id;
+      this.endTransitionIfStopped();
+    }
+    this.emit();
+  }
+
+  setAutoMix(on: boolean): void {
+    this.autoMix = on;
+    if (!on && this.transition) this.transition.auto = false;
+    this.emit();
+  }
+
+  // The context time to draw the screen at: the audio clock, as heard
+  // through the speakers, smoothed so it advances evenly every frame. The
+  // raw clock moves in uneven steps, which made the waveforms judder.
+  displayTime(): number {
+    const now = performance.now();
+    if (now - this.clockPerf < 2) return this.clockValue;
+    let measured = this.ctx.currentTime;
+    const ts = this.ctx.getOutputTimestamp?.();
+    if (ts?.contextTime && ts.performanceTime) {
+      measured = ts.contextTime + Math.max(0, now - ts.performanceTime) / 1000;
+    }
+    let value = measured;
+    if (this.ctx.state === 'running' && this.clockPerf) {
+      const predicted = this.clockValue + (now - this.clockPerf) / 1000;
+      const error = measured - predicted;
+      // Small differences are eased in; big ones (a stall) are jumped.
+      value = Math.abs(error) > 0.05 ? measured : Math.max(this.clockValue, predicted + error * 0.1);
+    }
+    this.clockValue = value;
+    this.clockPerf = now;
+    return value;
+  }
+
+  // The deck being mixed out of, and the one coming in.
+  pair(): { out: Deck; inc: Deck } {
+    if (this.transition) return { out: this.deck(this.transition.from), inc: this.deck(this.transition.to) };
+    let out = this.deck(this.leader);
+    if (!out.track || (!out.playing && this.other(out.id).playing)) out = this.other(out.id);
+    return { out, inc: this.other(out.id) };
+  }
+
+  // What the coach tells the DJ right now.
+  coachView(): CoachView {
+    const t = this.displayTime();
+    // Several parts of the screen ask each frame; work it out once.
+    if (this.coachCache && this.coachCache.at === t && this.coachCache.version === this.version) return this.coachCache.view;
+    const view = (d: Deck): DeckView => ({
+      id: d.id,
+      // A deck that was just mixed out of counts as empty: load the next track.
+      title: d.finished ? null : (d.track?.title ?? null),
+      playing: d.playing,
+      position: d.positionAt(t),
+      rate: d.rate,
+      synced: d.synced,
+      low: d.eq.low,
+      bpm: d.track?.analysis.bpm ?? 0,
+      camelot: d.track?.analysis.camelot ?? null,
+      structure: d.finished ? null : (d.track?.structure ?? null),
+    });
+    const { out, inc } = this.pair();
+    const result = coach(out.track ? view(out) : null, view(inc), this.transition, this.autoMix);
+    this.coachCache = { at: t, version: this.version, view: result };
+    return result;
+  }
+
+  private beginTransition(from: 1 | 2, to: 1 | 2): void {
+    const out = this.deck(from);
+    const inc = this.deck(to);
+    if (!out.track || !inc.track) return;
+    const plan = planTransition(out.track.structure, inc.track.structure);
+    if (!plan) return;
+    const bar = barAt(out.track.structure, out.position);
+    // Started close to a bar line (as a synced deck does): count from the bar.
+    const startBar = Math.abs(bar - Math.round(bar)) < 0.25 ? Math.round(bar) : bar;
+    this.transition = {
+      from,
+      to,
+      startBar,
+      bars: plan.bars,
+      swapBar: plan.bassSwapBar,
+      auto: false,
+      swapped: false,
+      startX: this.crossfader,
+    };
+  }
+
+  private endTransitionIfStopped(): void {
+    const tr = this.transition;
+    if (!tr) return;
+    const from = this.deck(tr.from);
+    const to = this.deck(tr.to);
+    if (from.playing && to.playing) return;
+    this.transition = null;
+    if (to.playing) {
+      this.leader = tr.to;
+      from.finished = true;
+    }
+  }
+
+  private tick(): void {
+    if (this.held.size) return;
+    const leader = this.deck(this.leader);
+    if (!leader.playing && this.other(this.leader).playing) {
+      // The master track ended by itself.
+      this.leader = this.other(this.leader).id;
+      this.emit();
+    }
+    if (this.transition) {
+      const before = this.transition;
+      this.endTransitionIfStopped();
+      if (!this.transition) {
+        if (before.auto) this.deck(before.from).setEq('low', 0);
+        this.emit();
+        return;
+      }
+      if (this.transition.auto) this.runAutoBlend(this.transition);
+      return;
+    }
+    if (this.autoMix) this.maybeStartAuto();
+  }
+
+  // Auto mode, before a blend: start the next track on the mix-out bar.
+  private maybeStartAuto(): void {
+    const { out, inc } = this.pair();
+    if (!out.playing || !out.track || !inc.track || inc.playing || inc.finished) return;
+    const s = out.track.structure;
+    const plan = planTransition(s, inc.track.structure);
+    if (!plan) return;
+    const bar = barAt(s, out.position);
+    const target = mixTarget(s, plan, bar);
+    if (target === null || bar < target || bar > target + 0.25) return;
+    const startX = this.crossfader;
+    inc.seek(inc.cuePoint);
+    inc.synced = true;
+    out.synced = false;
+    inc.setEq('low', -1);
+    this.play(inc.id);
+    if (this.transition) {
+      this.transition.auto = true;
+      this.transition.startBar = target;
+      this.transition.startX = startX;
+      this.emit();
+    }
+  }
+
+  // Auto mode, during a blend: crossfade, swap the bass halfway, then stop
+  // the old track.
+  private runAutoBlend(tr: ActiveTransition): void {
+    const out = this.deck(tr.from);
+    const inc = this.deck(tr.to);
+    if (!out.track) return;
+    const done = barAt(out.track.structure, out.position) - tr.startBar;
+    const p = Math.max(0, Math.min(1, done / tr.bars));
+    const inSide = tr.to === 1 ? -1 : 1;
+    this.applyCrossfader(tr.startX + (inSide - tr.startX) * p, false);
+    if (!tr.swapped && done >= tr.swapBar) {
+      tr.swapped = true;
+      out.setEq('low', -1);
+      inc.setEq('low', 0);
+    }
+    if (p >= 1) {
+      out.pause();
+      out.finished = true;
+      out.setEq('low', 0);
+      inc.synced = false;
+      this.applyCrossfader(inSide);
+      this.leader = tr.to;
+      this.transition = null;
+      this.emit();
+    }
   }
 
   subscribe = (listener: () => void): (() => void) => {

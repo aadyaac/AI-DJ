@@ -76,3 +76,23 @@ describe('syncTo', () => {
     expect(r.seekBy).toBeCloseTo(-0.1);
   });
 });
+
+describe('syncTo with bars', () => {
+  const grid = { anchor: 0, period: 0.5 };
+  it('lines up bars, not just beats', () => {
+    // Leader is on beat 3 of a bar; follower is on beat 1 of a bar.
+    const r = syncTo(
+      { bpm: 120, rate: 1, grid, position: 10 + 1.0, downbeat: 0 },
+      { bpm: 120, grid, position: 4, downbeat: 0 },
+    );
+    expect(r.seekBy).toBeCloseTo(1.0); // two beats forward
+  });
+  it('falls back to beats for half/double time', () => {
+    const r = syncTo(
+      { bpm: 120, rate: 1, grid, position: 11, downbeat: 0 },
+      { bpm: 60, grid: { anchor: 0, period: 1 }, position: 4, downbeat: 0 },
+    );
+    expect(r.ratio).toBe(0.5);
+    expect(Math.abs(r.seekBy)).toBeLessThan(0.5);
+  });
+});

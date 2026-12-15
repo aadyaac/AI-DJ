@@ -2,18 +2,36 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 2 of 5 — two working decks and a mixer.**
+**Status: step 3 of 5 — two decks, a mixer, and a coach that tells you when and how to transition (or does it for you).**
 
 ## What works now
 
+### When to transition
+- **Song sections:** each track is split into 8-bar phrases and labelled **INTRO**, **DROP**, **BREAK** and **OUTRO** from its loudness and bass. The sections show as colored bands on the waveforms.
+- **Mix-out point:** the app picks where to start the next track (usually where the outro starts) and marks it with **MIX ▶** on the waveforms.
+- **Coach banner** under the waveforms:
+  - "Start Deck 2 in 12 bars", with the time left
+  - a 4-3-2-1 beat countdown in the last bar, then **GO**
+  - tips: press SYNC, turn the incoming LOW down, and warnings when keys or tempos clash
+  - during the blend: a progress line, when to swap the bass, and when to fade out
+  - if you miss the point, it moves you to the next phrase
+- **AUTO:** the app does the transition itself:
+  - starts the next track on the mix-out bar, synced and bar-aligned
+  - moves the crossfader across the blend
+  - swaps the bass halfway
+  - stops the old track
+  - Moving the crossfader yourself takes over.
+
 ### Decks and mixer
 - **Two decks** with play/pause, CUE, a ±16% tempo slider, and a spinning platter showing the tempo change.
-- **SYNC** matches a deck's tempo and lines its beats up with the other deck (half and double time included). It stays on:
+- **SYNC** matches a deck's tempo and lines its beats and bars up with the other deck (half and double time included), so phrases start together. It stays on:
   - a synced deck lines its beats up again whenever it starts playing
   - it follows the master deck's tempo slider
 - **MASTER** shows which deck the other one follows.
 - **Waveforms:**
   - scrolling waveforms for both decks across the top, with beat and bar lines, a centered playhead and the cue point
+  - press and drag a scrolling waveform to move through the track, like holding a record (it carries on playing when you let go, back in sync)
+  - the screen follows the audio clock as you hear it, smoothed so the waveforms move evenly
   - a whole-track overview under each deck that you click to jump
   - colors run from pink for bass-heavy sound to blue for bright sound
 - **Beat counter** showing where each deck is in the 4-beat bar.
@@ -41,17 +59,18 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
   - Two tempos are compatible when one can be adjusted to the other by at most 6%, counting half and double time.
 - **Storage:** files and results are saved in IndexedDB, the browser's built-in database.
 - **Playback:** each deck plays through the Web Audio API: trim, 3-band EQ, channel fader, crossfader (equal-power curve), master.
+- **Song structure:** `src/audio/structure.ts` rates every bar's intensity (loudness plus bass), averages it per 8-bar phrase, labels the quiet and loud parts, and plans the transition: when to start, how many bars to blend (8 to 32, as long as the outro and the next intro allow) and when to swap the bass. `src/audio/coach.ts` turns that into the coach's instructions. Both have tests.
 - **Beat-matching:** `src/audio/beats.ts` fits a steady beat grid to the detected beats, then works out the playback rate and the position nudge that put one deck's beats on the other's (with tests).
 - **Waveform colors:** each 10 ms of audio is colored by its zero-crossing rate, a cheap measure of how bright the sound is.
 
 | Path | What it does |
 |---|---|
-| `src/audio/` | Playback engine: decks, mixer, beat grid and sync, waveform data |
+| `src/audio/` | Playback engine: decks, mixer, beat grid and sync, waveform data, song structure, transition coach and Auto mode |
 | `src/analysis/` | Decoding, the analysis worker, and a queue that analyses one track at a time |
 | `src/music/camelot.ts` | Key and tempo compatibility (with tests) |
 | `src/library/store.ts` | Saving tracks in the browser |
-| `src/components/` | Decks, mixer, knobs, waveforms and library table |
-| `scripts/make_test_tracks.py` | Generates test songs with a known tempo and key |
+| `src/components/` | Decks, mixer, knobs, waveforms, coach banner and library table |
+| `scripts/make_test_tracks.py` | Generates test songs with a known tempo, key and layout (intro, drop, break, drop, outro) |
 
 ## Run it
 
@@ -82,12 +101,14 @@ On the generated test songs, tempo is detected to within 0.3 BPM and the key cor
 
 - **Tempo changes also change pitch,** like a vinyl turntable: speeding a track up 3% raises it slightly in pitch. "Key lock", which changes tempo without changing pitch, isn't built yet.
 - **Beat grids assume a steady tempo.** Live recordings or songs that speed up or slow down won't stay in sync.
+- **Bar 1 is assumed to be the first detected beat.** If a song starts with a pickup, its bars (and the section and mix markers) can be off by a beat or two.
+- **Section labels are a guess from loudness and bass,** so a quiet verse can be called a break. The mix-out point is usually still sensible.
 
 ## Roadmap
 
 1. ~~Music library with tempo, key and energy analysis~~
 2. ~~Two decks: play, cue, tempo, sync, EQ, crossfader~~
-3. **Auto-mix:** choose the next compatible track and perform a beat-matched transition automatically.
+3. ~~Transition coach and Auto transitions~~ (still to come: picking the next track automatically)
 4. **AI DJ:** describe the vibe or the crowd ("start chill, peak at midnight") and the AI plans the set and adapts it as you go.
 5. **Phone app polish, and Planner mode:** build and queue sets from Spotify or Apple Music playlists.
 

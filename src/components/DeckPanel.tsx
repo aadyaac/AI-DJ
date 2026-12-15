@@ -17,13 +17,13 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
 
   // Times, the spinning platter and the beat counter move every frame.
   useAnimationFrame(() => {
-    const pos = deck.position;
+    const pos = deck.positionAt(engine.displayTime());
     if (elapsed.current) elapsed.current.textContent = formatTime(pos);
     if (remaining.current) remaining.current.textContent = `-${formatTime(deck.duration - pos)}`;
     // 33⅓ rpm like a record.
     if (platter.current) platter.current.style.transform = `rotate(${(pos * 200) % 360}deg)`;
-    if (beatDots.current && deck.grid) {
-      const beat = Math.floor((pos - deck.grid.anchor) / deck.grid.period);
+    if (beatDots.current && deck.grid && deck.track) {
+      const beat = Math.floor((pos - deck.track.structure.firstDownbeat) / deck.grid.period + 0.02);
       const inBar = ((beat % 4) + 4) % 4;
       Array.from(beatDots.current.children).forEach((el, i) => el.classList.toggle('on', i === inBar));
     }
@@ -69,7 +69,7 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
         <span ref={remaining}>-00:00.0</span>
       </div>
 
-      <Overview deck={deck} accent={id === 1 ? '#ff5fd2' : '#5f9bff'} />
+      <Overview engine={engine} deck={deck} accent={id === 1 ? '#ff5fd2' : '#5f9bff'} />
 
       <div className="deck-body">
         <div className="transport">

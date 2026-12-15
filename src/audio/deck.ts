@@ -3,6 +3,7 @@
 
 import { beatGrid, nearestBeatTime, type BeatGrid } from './beats';
 import type { Peaks } from './peaks';
+import { analyzeStructure, type Structure } from './structure';
 import type { TrackAnalysis } from '../types';
 
 export interface LoadedTrack {
@@ -12,6 +13,7 @@ export interface LoadedTrack {
   buffer: AudioBuffer;
   peaks: Peaks;
   grid: BeatGrid;
+  structure: Structure;
 }
 
 // EQ knobs go from -1 (cut, nearly silent) to +1 (boost).
@@ -34,6 +36,7 @@ export class Deck {
   cuePoint = 0;
   quantize = true;
   synced = false; // follows the other deck's tempo and beats
+  finished = false; // was mixed out of; wants a new track
   eq = { low: 0, mid: 0, high: 0 };
   trimValue = 0; // -1..1 => -12..+12 dB
   volume = 0.8; // channel fader 0..1
@@ -79,6 +82,13 @@ export class Deck {
     return Math.min(this.duration, this.offset + (this.ctx.currentTime - this.startedAt) * this.rate);
   }
 
+  // Position at a given context time. The screen uses this with a smoothed
+  // clock (see AudioEngine.displayTime) so waveforms move without stutter.
+  positionAt(contextTime: number): number {
+    if (!this.playing) return this.offset;
+    return Math.max(0, Math.min(this.duration, this.offset + (contextTime - this.startedAt) * this.rate));
+  }
+
   // Tempo as currently playing.
   get bpm(): number {
     return this.track ? this.track.analysis.bpm * this.rate : 0;
@@ -88,6 +98,7 @@ export class Deck {
     this.stopSource();
     this.playing = false;
     this.track = track;
+    this.finished = false;
     this.offset = 0;
     // Start the cue point on the first beat, which is where DJs usually start a track.
     const first = track.analysis.beats.find((b) => b >= 0) ?? 0;
@@ -223,5 +234,7 @@ export function makeLoadedTrack(
   buffer: AudioBuffer,
   peaks: Peaks,
 ): LoadedTrack {
-  return { id, title, analysis, buffer, peaks, grid: beatGrid(analysis.bpm, analysis.beats) };
+  const grid = beatGrid(analysis.bpm, analysis.beats);
+  const firstBeat = analysis.beats.find((b) => b >= 0) ?? grid.anchor;
+  return { id, title, analysis, buffer, peaks, grid, structure: analyzeStructure(peaks, grid, firstBeat) };
 }

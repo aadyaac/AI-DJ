@@ -6,6 +6,7 @@ import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { Mixer } from './components/Mixer';
 import { ScrollingWaveforms } from './components/Waveforms';
+import { TransitionCoach } from './components/TransitionCoach';
 import { useEngine } from './hooks';
 import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './library/store';
 import type { Track } from './types';
@@ -22,7 +23,7 @@ export default function App() {
     // Handy for debugging in the browser console.
     (window as unknown as { aiDj: AudioEngine }).aiDj = e;
     return e;
-  })
+  });
   useEngine(engine);
 
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -176,6 +177,7 @@ export default function App() {
       </header>
 
       <ScrollingWaveforms engine={engine} />
+      <TransitionCoach engine={engine} />
 
       <main className="decks">
         <DeckPanel engine={engine} id={1} loading={loading[0]} />
