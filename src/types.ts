@@ -1,0 +1,28 @@
+import type { Scale } from './music/camelot';
+
+// What the analyzer finds out about a track.
+export interface TrackAnalysis {
+  bpm: number;
+  bpmConfidence: number; // 0..5ish from Essentia; above ~3 is reliable
+  beats: number[]; // beat positions in seconds (used for beat-matching later)
+  key: string; // e.g. "A", "Eb"
+  scale: Scale;
+  keyStrength: number; // 0..1
+  camelot: string; // e.g. "8A"
+  energy: number; // 1..10, a rough guide combining loudness and danceability
+  loudnessDb: number; // average loudness (RMS), dBFS
+  duration: number; // seconds
+}
+
+export type TrackStatus = 'queued' | 'analyzing' | 'ready' | 'error';
+
+export interface Track {
+  id: string;
+  title: string;
+  fileName: string;
+  size: number;
+  addedAt: number;
+  status: TrackStatus;
+  error?: string;
+  analysis?: TrackAnalysis;
+}
