@@ -10,7 +10,17 @@ import { TransitionCoach } from './components/TransitionCoach';
 import { useEngine } from './hooks';
 import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './library/store';
 import type { Track } from './types';
-import { rankNext, type Pick } from './music/picker';
+import { rankNext } from './music/picker';
+import { nextStep, type SetPlan } from './music/setPlan';
+import { loadSavedPlan, makePlan, savePlan } from './library/planner';
+import { SetPlanner } from './components/SetPlanner';
+
+// A track chosen to play next, with the reason shown to the DJ.
+interface Choice {
+  id: string;
+  title: string;
+  reason: string;
+}
 
 const ACCEPTED = /\.(mp3|wav|m4a|aac|flac|ogg|opus|aiff?)$/i;
 
@@ -31,7 +41,10 @@ export default function App() {
   const [loading, setLoading] = useState<[boolean, boolean]>([false, false]);
   const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [upNext, setUpNext] = useState<Pick | null>(null); // last track picked for the next deck
+  const [upNext, setUpNext] = useState<Choice | null>(null); // last track picked for the next deck
+  const [plan, setPlanState] = useState<SetPlan | null>(() => loadSavedPlan());
+  const [planning, setPlanning] = useState(false);
+  const [view, setView] = useState<'collection' | 'plan'>('collection');
   const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
   const autoLoading = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -157,18 +170,34 @@ export default function App() {
   // empty, or just mixed out of.
   const { out, inc } = engine.pair();
   const freeDeck = out.track && !inc.playing && (!inc.track || inc.finished) ? inc : null;
-  const picks: Pick[] = out.track
-    ? rankNext(
-        { id: out.track.id, analysis: out.track.analysis, bpmNow: out.bpm },
-        tracks.filter((t) => t.status === 'ready' && t.analysis).map((t) => ({ id: t.id, title: t.title, analysis: t.analysis! })),
-        {
-          played: new Set(engine.history.map((h) => h.id)),
-          exclude: new Set([...skipped, ...(inc.track && !inc.finished ? [inc.track.id] : [])]),
-          recentKeys: engine.history.slice(-2).map((h) => h.camelot),
-        },
-      )
-    : [];
-  const suggestion = picks[0] ?? null;
+  const ready = tracks.filter((t) => t.status === 'ready' && t.analysis);
+  const played = new Set(engine.history.map((h) => h.id));
+  const titleOf = (id: string) => tracks.find((t) => t.id === id)?.title ?? '';
+
+  // Candidates for the free deck, best first: the set plan's next steps, then
+  // whatever mixes best with what's playing.
+  const candidates = (exclude: Set<string>): Choice[] => {
+    if (!out.track) return [];
+    const list: Choice[] = [];
+    if (plan) {
+      const skip = new Set(exclude);
+      for (let step = nextStep(plan, out.track.id, played, skip); step; step = nextStep(plan, out.track.id, played, skip)) {
+        if (ready.some((t) => t.id === step.step.trackId)) {
+          list.push({ id: step.step.trackId, title: titleOf(step.step.trackId), reason: `Plan #${step.index + 1}: ${step.step.why}` });
+        }
+        skip.add(step.step.trackId);
+      }
+    }
+    const ranked = rankNext(
+      { id: out.track.id, analysis: out.track.analysis, bpmNow: out.bpm },
+      ready.map((t) => ({ id: t.id, title: t.title, analysis: t.analysis! })),
+      { played, exclude, recentKeys: engine.history.slice(-2).map((h) => h.camelot) },
+    );
+    for (const r of ranked) if (!list.some((c) => c.id === r.id)) list.push(r);
+    return list;
+  };
+  const excludeNow = new Set([...skipped, ...(inc.track && !inc.finished ? [inc.track.id] : [])]);
+  const suggestion = candidates(excludeNow)[0] ?? null;
   // A pick that's loaded and waiting on the other deck (it can be skipped).
   const waiting = upNext && inc.track?.id === upNext.id && !inc.playing && !inc.finished ? upNext : null;
 
@@ -197,10 +226,29 @@ export default function App() {
   // Skip the waiting pick: never suggest it again this session, load the next best.
   const skip = () => {
     if (!waiting) return;
-    const next = picks.find((p) => p.id !== waiting.id);
+    const next = candidates(new Set([...skipped, waiting.id]))[0];
     setSkipped((s) => new Set(s).add(waiting.id));
     if (next) void loadOntoDeck(inc.id, next.id).then((ok) => ok && setUpNext(next));
   };
+
+  const runPlan = async (vibe: string, minutes: number | null) => {
+    setPlanning(true);
+    try {
+      const p = await makePlan(
+        vibe,
+        minutes,
+        ready.map((t) => ({ id: t.id, title: t.title, analysis: t.analysis! })),
+      );
+      setPlanState(p);
+      savePlan(p);
+      setSkipped(new Set());
+    } finally {
+      setPlanning(false);
+    }
+  };
+
+  // With a plan and nothing loaded yet: offer its first track.
+  const planStart = plan && !out.track ? plan.steps.find((s) => ready.some((t) => t.id === s.trackId)) : null;
 
   const nextUp = waiting
     ? { title: waiting.title, reason: waiting.reason, deck: inc.id, action: 'Skip', onAction: skip, picked: true }
@@ -213,7 +261,16 @@ export default function App() {
           onAction: loadSuggestion,
           picked: false,
         }
-      : null;
+      : planStart
+        ? {
+            title: titleOf(planStart.trackId),
+            reason: `Plan #1: ${planStart.why}`,
+            deck: 1 as const,
+            action: 'Load on 1',
+            onAction: () => void loadOntoDeck(1, planStart.trackId),
+            picked: false,
+          }
+        : null;
 
   return (
     <div
@@ -253,16 +310,37 @@ export default function App() {
         <DeckPanel engine={engine} id={2} loading={loading[1]} />
       </main>
 
-      <Library
-        tracks={tracks}
-        reference={reference}
-        suggestedId={waiting?.id ?? (freeDeck ? suggestion?.id : null) ?? null}
-        loadedIds={[engine.decks[0].track?.id ?? null, engine.decks[1].track?.id ?? null]}
-        lockedDecks={[engine.decks[0].playing, engine.decks[1].playing]}
-        onLoad={(d, id) => void loadOntoDeck(d, id)}
-        onRemove={(id) => void remove(id)}
-        onAddFiles={() => fileInput.current?.click()}
-      />
+      {view === 'plan' ? (
+        <SetPlanner
+          tracks={tracks}
+          plan={plan}
+          planning={planning}
+          playedIds={played}
+          loadedIds={[engine.decks[0].track?.id ?? null, engine.decks[1].track?.id ?? null]}
+          lockedDecks={[engine.decks[0].playing, engine.decks[1].playing]}
+          nextId={waiting?.id ?? (freeDeck ? suggestion?.id : planStart?.trackId) ?? null}
+          onPlan={(vibe, minutes) => void runPlan(vibe, minutes)}
+          onClear={() => {
+            setPlanState(null);
+            savePlan(null);
+          }}
+          onLoad={(d, id) => void loadOntoDeck(d, id)}
+          onBack={() => setView('collection')}
+        />
+      ) : (
+        <Library
+          tracks={tracks}
+          reference={reference}
+          suggestedId={waiting?.id ?? (freeDeck ? suggestion?.id : null) ?? null}
+          loadedIds={[engine.decks[0].track?.id ?? null, engine.decks[1].track?.id ?? null]}
+          lockedDecks={[engine.decks[0].playing, engine.decks[1].playing]}
+          planLabel={plan ? `✦ Set plan (${plan.steps.length})` : '✦ Plan a set'}
+          onPlan={() => setView('plan')}
+          onLoad={(d, id) => void loadOntoDeck(d, id)}
+          onRemove={(id) => void remove(id)}
+          onAddFiles={() => fileInput.current?.click()}
+        />
+      )}
 
       <input
         ref={fileInput}

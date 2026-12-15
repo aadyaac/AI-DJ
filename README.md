@@ -2,9 +2,20 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 3 of 5 — two decks, a mixer, and an Auto DJ that picks the next track, tells you when and how to transition, or does it all for you.**
+**Status: step 4 of 5 — describe the vibe and the AI plans your set; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you.**
 
 ## What works now
+
+### Plan a set from a vibe
+- Click **✦ Plan a set** above your collection and describe what you want, for example "rooftop party: start chill while people arrive, peak around midnight, end with feel-good tracks". Pick a length or leave it open.
+- **Claude** plans the set from your collection:
+  - it sees each track's title, tempo, key, energy and length
+  - it shapes the energy to the vibe and keeps each change mixable
+  - it can use what it knows about songs and artists from their titles
+  - it gives a short reason for every pick
+- The plan shows an energy chart (bars: each track's energy; dashed line: where the set should be) and a table you can load from.
+- **The plan decides what's next.** The coach and Auto follow it step by step; once it's used up (or if what's playing isn't in it), the app goes back to picking by itself. The plan is saved between visits.
+- **Without Claude set up**, it still works: a simpler planner reads words like *chill*, *build*, *peak* and *wind down* from your description and follows that energy shape.
 
 ### What to play next
 - **Best next track:** every track in your collection is scored against what's playing:
@@ -12,6 +23,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
   - tempo: close enough to sync without an obvious speed change
   - energy: keep the floor going, nudging it up a little
   - variety: songs already played this session come last, and it avoids staying in one key too long
+- With a set plan, the plan's next track comes first.
 - The pick shows in the coach banner with the reason (e.g. "relative key (8B→8A), 3.2% tempo change, energy up (6→7)") and is marked **★ Next** in the collection. Click **Load** to put it on the free deck.
 - **With AUTO on**, the app loads the pick onto the free deck by itself, including after each transition, so it keeps a set going. **Skip** swaps it for the next-best track.
 
@@ -79,6 +91,8 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 | `src/analysis/` | Decoding, the analysis worker, and a queue that analyses one track at a time |
 | `src/music/camelot.ts` | Key and tempo compatibility (with tests) |
 | `src/music/picker.ts` | Scores and ranks the next track (with tests) |
+| `src/music/setPlan.ts` | Set plans: the offline planner and following a plan (with tests) |
+| `server/plan.ts` | Asks Claude to plan a set (runs on the dev server, served at `/api/plan` by `vite.config.ts`) |
 | `src/library/store.ts` | Saving tracks in the browser |
 | `src/components/` | Decks, mixer, knobs, waveforms, coach banner and library table |
 | `scripts/make_test_tracks.py` | Generates test songs with a known tempo, key and layout (intro, drop, break, drop, outro) |
@@ -104,6 +118,22 @@ Make test songs with a known tempo and key (needs Python with numpy):
 python3 scripts/make_test_tracks.py ~/Desktop
 ```
 
+### Setting up Claude for set planning
+
+Set planning calls Claude from the app's own server (the one `npm run dev` or `npm run preview` starts), so your API key never reaches the browser. Sign in once on the computer that runs the app:
+
+```bash
+ant auth login
+```
+
+or set an API key from the [Claude Console](https://platform.claude.com) instead:
+
+```bash
+export ANTHROPIC_API_KEY=your-key
+```
+
+Then restart `npm run dev`. Each plan is one request to Claude Opus 5.5 and costs a few cents for a typical collection. Without a sign-in or key the app uses its built-in planner and says so.
+
 ## Accuracy
 
 On the generated test songs, tempo is detected to within 0.3 BPM and the key correctly. Analysis takes about 2 seconds per minute of audio. Real songs are harder; like other DJ software, the analyzer sometimes reports the relative major/minor key (for example C major instead of A minor). Those two keys mix well together, so this rarely matters in practice.
@@ -120,7 +150,7 @@ On the generated test songs, tempo is detected to within 0.3 BPM and the key cor
 1. ~~Music library with tempo, key and energy analysis~~
 2. ~~Two decks: play, cue, tempo, sync, EQ, crossfader~~
 3. ~~Auto DJ: picks the next track, coaches the transition, or does it for you~~
-4. **AI DJ:** describe the vibe or the crowd ("start chill, peak at midnight") and the AI plans the set and adapts it as you go.
+4. ~~AI set planning: describe the vibe and Claude plans the set~~ (still to come: adapting the plan mid-set, e.g. "the crowd wants more energy")
 5. **Phone app polish, and Planner mode:** build and queue sets from Spotify or Apple Music playlists.
 
 **Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode will plan sets from those libraries but play songs one after another without overlapping them.

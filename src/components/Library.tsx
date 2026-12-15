@@ -21,6 +21,8 @@ export interface LibraryProps {
   // track by how well it would mix after it.
   reference: { deck: 1 | 2; title: string; analysis: TrackAnalysis; bpmNow: number } | null;
   suggestedId?: string | null; // the track picked to play next
+  planLabel: string;
+  onPlan: () => void; // open the set planner
   loadedIds: [string | null, string | null];
   lockedDecks: [boolean, boolean];
   onLoad: (deck: 1 | 2, trackId: string) => void;
@@ -28,7 +30,7 @@ export interface LibraryProps {
   onAddFiles: () => void;
 }
 
-export function Library({ tracks, reference, suggestedId, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles }: LibraryProps) {
+export function Library({ tracks, reference, suggestedId, planLabel, onPlan, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles }: LibraryProps) {
   const [sort, setSort] = useState<SortKey>('added');
   const [query, setQuery] = useState('');
 
@@ -86,6 +88,9 @@ export function Library({ tracks, reference, suggestedId, loadedIds, lockedDecks
             : 'Load a track onto a deck to see what mixes well with it.'}
         </span>
         <input className="search" placeholder="Search tracks" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button className="btn plan" onClick={onPlan}>
+          {planLabel}
+        </button>
         <button className="btn add" onClick={onAddFiles}>
           + Add tracks
         </button>
