@@ -5,7 +5,7 @@
 
 import { z } from 'zod';
 import type { PlanRequest, PlanStep } from '../src/music/setPlan';
-import { askClaude, PlanError } from './claude';
+import { askClaude, PlanError } from './claude.ts';
 
 export { PlanError };
 

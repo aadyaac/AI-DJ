@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { makeDeveloperToken } from './appleToken';
+import { makeDeveloperToken } from './appleToken.ts';
 
 describe('Apple Music developer token', () => {
   it('is an ES256 JWT that verifies with the public key', () => {

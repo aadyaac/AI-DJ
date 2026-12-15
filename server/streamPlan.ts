@@ -4,7 +4,7 @@
 
 import { z } from 'zod';
 import type { StreamPlanRequest, StreamStep } from '../src/stream/types';
-import { askClaude, PlanError } from './claude';
+import { askClaude, PlanError } from './claude.ts';
 
 const SYSTEM = `You are an experienced club and event DJ planning a set from songs on the user's streaming service.
 

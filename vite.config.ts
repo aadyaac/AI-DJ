@@ -1,8 +1,8 @@
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { PlanError, planWithClaude } from './server/plan';
-import { planStreamWithClaude } from './server/streamPlan';
-import { appleConfigured, developerToken } from './server/appleToken';
+import { PlanError, planWithClaude } from './server/plan.ts';
+import { planStreamWithClaude } from './server/streamPlan.ts';
+import { appleConfigured, developerToken } from './server/appleToken.ts';
 
 // The app's server side, served by `npm run dev` and `npm run preview`, so
 // keys stay on this computer:
