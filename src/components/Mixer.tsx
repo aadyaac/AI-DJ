@@ -1,0 +1,88 @@
+import { useRef } from 'react';
+import type { AudioEngine } from '../audio/engine';
+import type { Deck } from '../audio/deck';
+import { useAnimationFrame } from '../hooks';
+import { Knob } from './Knob';
+
+function Channel({ deck, color }: { deck: Deck; color: string }) {
+  return (
+    <div className="channel">
+      <Knob label="TRIM" value={deck.trimValue} onChange={(v) => deck.setTrim(v)} color={color} size={34} />
+      <Knob label="HI" value={deck.eq.high} onChange={(v) => deck.setEq('high', v)} color={color} />
+      <Knob label="MID" value={deck.eq.mid} onChange={(v) => deck.setEq('mid', v)} color={color} />
+      <Knob label="LOW" value={deck.eq.low} onChange={(v) => deck.setEq('low', v)} color={color} />
+      <input
+        className="fader"
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={deck.volume}
+        onChange={(e) => deck.setVolume(Number(e.target.value))}
+        aria-label={`Deck ${deck.id} volume`}
+        style={{ accentColor: color }}
+      />
+    </div>
+  );
+}
+
+function Meters({ engine }: { engine: AudioEngine }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const data = useRef(new Float32Array(1024));
+  const levels = useRef([0, 0]);
+
+  useAnimationFrame(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const ctx = c.getContext('2d')!;
+    const { width, height } = c;
+    ctx.clearRect(0, 0, width, height);
+    engine.decks.forEach((deck, i) => {
+      deck.meter.getFloatTimeDomainData(data.current);
+      let sum = 0;
+      for (const s of data.current) sum += s * s;
+      const rms = Math.sqrt(sum / data.current.length);
+      const db = 20 * Math.log10(rms + 1e-9);
+      const level = Math.min(1, Math.max(0, (db + 48) / 48));
+      // Fall back slowly, like a real meter.
+      levels.current[i] = Math.max(level, levels.current[i] - 0.02);
+      const segs = 16;
+      const lit = Math.round(levels.current[i] * segs);
+      const x = i === 0 ? 2 : width / 2 + 2;
+      for (let s = 0; s < segs; s++) {
+        const y = height - (s + 1) * (height / segs);
+        ctx.fillStyle =
+          s >= lit ? 'rgba(255,255,255,0.06)' : s > 13 ? '#ff5f7a' : s > 10 ? '#ffb547' : i === 0 ? '#ff5fd2' : '#5f9bff';
+        ctx.fillRect(x, y + 1, width / 2 - 4, height / segs - 2);
+      }
+    });
+  });
+
+  return <canvas ref={canvas} className="meters" width={24} height={150} />;
+}
+
+export function Mixer({ engine }: { engine: AudioEngine }) {
+  return (
+    <section className="mixer">
+      <div className="mixer-channels">
+        <Channel deck={engine.decks[0]} color="var(--pink)" />
+        <Meters engine={engine} />
+        <Channel deck={engine.decks[1]} color="var(--blue)" />
+      </div>
+      <div className="crossfader">
+        <span>1</span>
+        <input
+          type="range"
+          min={-1}
+          max={1}
+          step={0.01}
+          value={engine.crossfader}
+          onChange={(e) => engine.setCrossfader(Number(e.target.value))}
+          onDoubleClick={() => engine.setCrossfader(0)}
+          aria-label="Crossfader"
+        />
+        <span>2</span>
+      </div>
+    </section>
+  );
+}

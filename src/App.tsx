@@ -1,28 +1,35 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DropZone } from './components/DropZone';
-import { TrackList } from './components/TrackList';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyzeFile } from './analysis/analyzer';
+import { AudioEngine } from './audio/engine';
+import { DeckPanel } from './components/DeckPanel';
+import { Knob } from './components/Knob';
+import { Library } from './components/Library';
+import { Mixer } from './components/Mixer';
+import { ScrollingWaveforms } from './components/Waveforms';
+import { useEngine } from './hooks';
 import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './library/store';
-import { mixAdvice, parseCamelot } from './music/camelot';
 import type { Track } from './types';
 
-type SortKey = 'added' | 'bpm' | 'key' | 'energy' | 'match';
+const ACCEPTED = /\.(mp3|wav|m4a|aac|flac|ogg|opus|aiff?)$/i;
 
 function titleFromFile(name: string): string {
-  return name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
-}
-
-function newId(): string {
-  return crypto.randomUUID();
+  return name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim();
 }
 
 export default function App() {
+  const [engine] = useState(() => {
+    const e = new AudioEngine();
+    // Handy for debugging in the browser console.
+    (window as unknown as { aiDj: AudioEngine }).aiDj = e;
+    return e;
+  })
+  useEngine(engine);
+
   const [tracks, setTracks] = useState<Track[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [playingId, setPlayingId] = useState<string | null>(null);
-  const [sort, setSort] = useState<SortKey>('added');
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const audioUrl = useRef<string | null>(null);
+  const [loading, setLoading] = useState<[boolean, boolean]>([false, false]);
+  const [dragging, setDragging] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const update = useCallback((id: string, patch: Partial<Track>) => {
     setTracks((prev) =>
@@ -46,7 +53,7 @@ export default function App() {
     [update],
   );
 
-  // Load the saved library, and re-analyse anything that was interrupted.
+  // Load the saved library, and finish analysing anything that was interrupted.
   useEffect(() => {
     void loadTracks().then(async (saved) => {
       setTracks(saved);
@@ -60,9 +67,11 @@ export default function App() {
   }, [runAnalysis]);
 
   const addFiles = useCallback(
-    async (files: File[]) => {
+    async (list: FileList | File[]) => {
+      const files = Array.from(list).filter((f) => f.type.startsWith('audio/') || ACCEPTED.test(f.name));
+      if (!files.length) return;
       const added: Track[] = files.map((f, i) => ({
-        id: newId(),
+        id: crypto.randomUUID(),
         title: titleFromFile(f.name),
         fileName: f.name,
         size: f.size,
@@ -78,125 +87,124 @@ export default function App() {
     [runAnalysis],
   );
 
-  const stop = useCallback(() => {
-    audio.current?.pause();
-    if (audioUrl.current) URL.revokeObjectURL(audioUrl.current);
-    audioUrl.current = null;
-    setPlayingId(null);
-  }, []);
-
-  const play = useCallback(
-    async (id: string) => {
-      if (playingId === id) {
-        stop();
+  const loadOntoDeck = useCallback(
+    async (deckId: 1 | 2, trackId: string) => {
+      const track = tracks.find((t) => t.id === trackId);
+      if (!track?.analysis) return;
+      if (engine.deck(deckId).playing) {
+        setMessage(`Deck ${deckId} is playing. Pause it first, or load onto the other deck.`);
         return;
       }
-      stop();
-      const file = await loadAudio(id);
+      const file = await loadAudio(trackId);
       if (!file) return;
-      audioUrl.current = URL.createObjectURL(file);
-      if (!audio.current) {
-        audio.current = new Audio();
-        audio.current.onended = () => setPlayingId(null);
+      setLoading((l) => (deckId === 1 ? [true, l[1]] : [l[0], true]));
+      try {
+        await engine.loadTrack(deckId, trackId, track.title, file, track.analysis);
+        setMessage(null);
+      } catch {
+        setMessage(`Couldn't load "${track.title}".`);
+      } finally {
+        setLoading((l) => (deckId === 1 ? [false, l[1]] : [l[0], false]));
       }
-      audio.current.src = audioUrl.current;
-      await audio.current.play();
-      setPlayingId(id);
     },
-    [playingId, stop],
+    [engine, tracks],
   );
 
   const remove = useCallback(
     async (id: string) => {
-      if (playingId === id) stop();
-      if (selectedId === id) setSelectedId(null);
+      if (engine.decks.some((d) => d.track?.id === id && d.playing)) {
+        setMessage("That track is playing. Pause it before removing it.");
+        return;
+      }
       setTracks((prev) => prev.filter((t) => t.id !== id));
       await deleteTrack(id);
     },
-    [playingId, selectedId, stop],
+    [engine],
   );
 
-  const selected = tracks.find((t) => t.id === selectedId)?.analysis;
+  // Keyboard shortcuts: Z/X cue and play deck 1, N/M cue and play deck 2.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z') engine.cue(1);
+      else if (k === 'x') engine.togglePlay(1);
+      else if (k === 'n') engine.cue(2);
+      else if (k === 'm') engine.togglePlay(2);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [engine]);
 
-  const sorted = useMemo(() => {
-    const list = [...tracks];
-    const num = (t: Track, f: (a: NonNullable<Track['analysis']>) => number) => (t.analysis ? f(t.analysis) : Infinity);
-    switch (sort) {
-      case 'bpm':
-        return list.sort((a, b) => num(a, (x) => x.bpm) - num(b, (x) => x.bpm));
-      case 'energy':
-        return list.sort((a, b) => num(b, (x) => x.energy) - num(a, (x) => x.energy));
-      case 'key':
-        return list.sort((a, b) => {
-          const ca = a.analysis ? parseCamelot(a.analysis.camelot) : null;
-          const cb = b.analysis ? parseCamelot(b.analysis.camelot) : null;
-          const va = ca ? ca.number * 2 + (ca.letter === 'B' ? 1 : 0) : Infinity;
-          const vb = cb ? cb.number * 2 + (cb.letter === 'B' ? 1 : 0) : Infinity;
-          return va - vb;
-        });
-      case 'match': {
-        if (!selected) return list;
-        const order = { great: 0, key: 1, tempo: 2, poor: 3 };
-        const from = { bpm: selected.bpm, camelot: parseCamelot(selected.camelot) };
-        const score = (t: Track) => {
-          if (t.id === selectedId) return -1;
-          if (!t.analysis) return 99;
-          const adv = mixAdvice(from, { bpm: t.analysis.bpm, camelot: parseCamelot(t.analysis.camelot) });
-          return order[adv.rating] + adv.tempoChange;
-        };
-        return list.sort((a, b) => score(a) - score(b));
-      }
-      default:
-        return list;
-    }
-  }, [tracks, sort, selected, selectedId]);
-
-  const analyzing = tracks.filter((t) => t.status === 'queued' || t.status === 'analyzing').length;
+  // The library rates tracks against what's playing on the leading deck
+  // (or whatever is loaded, if nothing is playing).
+  const playing = engine.decks.filter((d) => d.playing && d.track);
+  const refDeck =
+    playing.find((d) => d.id === engine.leader) ?? playing[0] ?? engine.decks.find((d) => d.track) ?? null;
+  const reference =
+    refDeck && refDeck.track
+      ? { deck: refDeck.id, title: refDeck.track.title, analysis: refDeck.track.analysis, bpmNow: refDeck.bpm }
+      : null;
 
   return (
-    <div className="app">
-      <header>
-        <h1>
-          AI&nbsp;DJ <span>library</span>
-        </h1>
-        {analyzing > 0 && <p className="status">Analyzing {analyzing} track{analyzing === 1 ? '' : 's'}…</p>}
+    <div
+      className={`app${dragging ? ' dragging' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        void addFiles(e.dataTransfer.files);
+      }}
+    >
+      <header className="topbar">
+        <h1 className="logo">AI DJ</h1>
+        {message && (
+          <button className="toast" onClick={() => setMessage(null)}>
+            {message} ✕
+          </button>
+        )}
+        <div className="topbar-right">
+          <span className="hint">Keys: Z/X deck 1 · N/M deck 2</span>
+          <Knob label="MASTER" value={engine.masterVolume} min={0} max={1} origin={0} resetTo={0.9} onChange={(v) => engine.setMasterVolume(v)} color="var(--blue)" size={32} />
+        </div>
       </header>
 
-      <DropZone onFiles={addFiles} compact={tracks.length > 0} />
+      <ScrollingWaveforms engine={engine} />
 
-      {tracks.length > 0 && (
-        <>
-          <div className="toolbar">
-            <span className="hint">
-              {selected ? 'Showing what mixes well with the selected track.' : 'Select a track to see what mixes well with it.'}
-            </span>
-            <label>
-              Sort{' '}
-              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-                <option value="added">Date added</option>
-                <option value="bpm">Tempo</option>
-                <option value="key">Key (Camelot)</option>
-                <option value="energy">Energy</option>
-                <option value="match" disabled={!selected}>
-                  Best match
-                </option>
-              </select>
-            </label>
-          </div>
-          <TrackList
-            tracks={sorted}
-            selectedId={selectedId}
-            playingId={playingId}
-            onSelect={(id) => {
-              setSelectedId(id);
-              if (id && sort === 'added') setSort('match');
-              if (!id && sort === 'match') setSort('added');
-            }}
-            onPlay={(id) => void play(id)}
-            onRemove={(id) => void remove(id)}
-          />
-        </>
-      )}
+      <main className="decks">
+        <DeckPanel engine={engine} id={1} loading={loading[0]} />
+        <Mixer engine={engine} />
+        <DeckPanel engine={engine} id={2} loading={loading[1]} />
+      </main>
+
+      <Library
+        tracks={tracks}
+        reference={reference}
+        loadedIds={[engine.decks[0].track?.id ?? null, engine.decks[1].track?.id ?? null]}
+        lockedDecks={[engine.decks[0].playing, engine.decks[1].playing]}
+        onLoad={(d, id) => void loadOntoDeck(d, id)}
+        onRemove={(id) => void remove(id)}
+        onAddFiles={() => fileInput.current?.click()}
+      />
+
+      <input
+        ref={fileInput}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.aif,.aiff"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files) void addFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      {dragging && <div className="drop-overlay">Drop to add to your collection</div>}
     </div>
   );
 }
