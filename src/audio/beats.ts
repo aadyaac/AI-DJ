@@ -129,17 +129,20 @@ export function syncTo(
   follower: { bpm: number; grid: BeatGrid; position: number; downbeat?: number },
   beatsPerBar = 4,
 ): SyncResult {
-  const leaderBpm = leader.bpm * leader.rate;
+  // Tempos from the beat grids, which are more exact than the BPM shown
+  // (rounded to 0.01): even 0.01 BPM off drifts audibly over a long blend.
+  const leaderBpm = (60 / leader.grid.period) * leader.rate;
+  const followerBpm = 60 / follower.grid.period;
   let ratio = 1;
   let best = Infinity;
   for (const m of [0.5, 1, 2]) {
-    const change = Math.abs((leaderBpm * m) / follower.bpm - 1);
+    const change = Math.abs((leaderBpm * m) / followerBpm - 1);
     if (change < best) {
       best = change;
       ratio = m;
     }
   }
-  const rate = (leaderBpm * ratio) / follower.bpm;
+  const rate = (leaderBpm * ratio) / followerBpm;
 
   if (ratio === 1 && leader.downbeat !== undefined && follower.downbeat !== undefined) {
     const leaderBar = frac((leader.position - leader.downbeat) / (leader.grid.period * beatsPerBar));

@@ -2,7 +2,7 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 5 of 5 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you. Planner mode plans sets from Spotify and Apple Music playlists.**
+**Status: step 6 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you. Planner mode plans sets from Spotify and Apple Music playlists. Key lock keeps every track in its own key when the tempo changes.**
 
 ## What works now
 
@@ -85,6 +85,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Mixer:** trim (set automatically on load), 3-band EQ (HI, MID, LOW; turn LOW all the way down to cut the bass), a FILTER knob (left muffles, right thins out), channel faders, level meters, a crossfader and master volume.
 - **Keyboard:** Z = cue, X = play for deck 1; N = cue, M = play for deck 2.
 - **Quantize (Q):** cue points snap to the nearest beat.
+- **Key lock (KEY):** changing a deck's tempo keeps its pitch, like "master tempo" on a CDJ, so a track sped up 5% to match the other doesn't sound higher. It's on by default. Turn it off for the vinyl sound, where speeding up raises the pitch.
 
 ### Library
 - **Add songs** by dragging them in or choosing files (MP3, WAV, M4A/AAC, FLAC, OGG).
@@ -105,14 +106,15 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
   - Two keys are compatible when they're the same, next to each other on the Camelot wheel, or relative major/minor.
   - Two tempos are compatible when one can be adjusted to the other by at most 6%, counting half and double time.
 - **Storage:** files and results are saved in IndexedDB, the browser's built-in database.
-- **Playback:** each deck plays through the Web Audio API: trim, 3-band EQ, channel fader, crossfader (equal-power curve), master.
+- **Playback:** each deck plays through the Web Audio API: trim, 3-band EQ, filter, channel fader, crossfader (equal-power curve), master, then a limiter so two loud tracks together don't distort.
+- **Key lock:** `src/audio/stretch.ts` is a time-stretcher using WSOLA (waveform-similarity overlap-add). It cuts the track into overlapping 46 ms slices and takes them from the track faster or slower than it writes them out. Each slice is moved by up to 6 ms to where it best continues the previous one, so they join smoothly. At normal speed the audio comes out unchanged. It runs on the audio thread in an AudioWorklet (`src/audio/player.worklet.ts`), and every play, tempo and key lock change is scheduled for an exact sample, so synced decks stay within about a millisecond of each other. It uses about 1% of a laptop CPU core per deck. It has tests for unchanged pitch, speed, drum-hit timing (within 2 ms) and exact playback at normal speed.
 - **Song structure:** `src/audio/structure.ts` rates every bar's intensity (loudness plus bass), averages it per 8-bar phrase, labels the quiet and loud parts, and plans the transition: when to start, how many bars to blend (8 to 32, as long as the outro and the next intro allow) and when to swap the bass. `src/audio/coach.ts` turns that into the coach's instructions. Both have tests.
 - **Beat-matching:** `src/audio/beats.ts` fits a steady beat grid to the detected beats, then works out the playback rate and the position nudge that put one deck's beats on the other's (with tests).
 - **Waveform colors:** each 10 ms of audio is colored by its zero-crossing rate, a cheap measure of how bright the sound is.
 
 | Path | What it does |
 |---|---|
-| `src/audio/` | Playback engine: decks, mixer, beat grid and sync, waveform data, song structure, transition coach and Auto mode |
+| `src/audio/` | Playback engine: decks, mixer, key lock (time-stretching on the audio thread), beat grid and sync, waveform data, song structure, transition coach and Auto mode |
 | `src/analysis/` | Decoding, the analysis worker, and a queue that analyses one track at a time |
 | `src/music/camelot.ts` | Key and tempo compatibility (with tests) |
 | `src/music/picker.ts` | Scores and ranks the next track (with tests) |
@@ -186,7 +188,7 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 
 ## Known limitations
 
-- **Tempo changes also change pitch,** like a vinyl turntable: speeding a track up 3% raises it slightly in pitch. "Key lock", which changes tempo without changing pitch, isn't built yet.
+- **Key lock sounds best for small tempo changes.** Up to about ±8% it's hard to hear. Bigger changes can make sustained sounds (pads, vocals) slightly grainy, as in other DJ software's simpler key lock modes.
 - **Beat grids assume a steady tempo.** Songs whose tempo wanders (live drums) are spotted and cut over instead of blended, since they can't stay in sync.
 - **Finding bar 1 is a best guess** from where chords and bass notes change. On some songs it can be a beat off, which shifts the section markers.
 - **Section labels are a guess from loudness and bass,** so a quiet verse can be called a break. The mix-out point is usually still sensible.
@@ -198,7 +200,8 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 3. ~~Auto DJ: picks the next track, coaches the transition, or does it for you~~
 4. ~~AI set planning: describe the vibe and Claude plans the set, then adapts it mid-set ("the crowd wants more energy")~~
 5. ~~Planner mode: plan sets from Spotify or Apple Music playlists and save them back~~
-6. Next: key lock (tempo changes without pitch changes) and phone app polish.
+6. ~~Key lock: tempo changes without pitch changes~~
+7. Next: phone app polish.
 
 **Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode plans sets from those libraries, and the songs play in Spotify or Apple Music.
 

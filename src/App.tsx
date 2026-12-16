@@ -32,13 +32,13 @@ function titleFromFile(name: string): string {
 }
 
 export default function App() {
-  const [engine] = useState(() => {
-    const e = new AudioEngine();
-    // Handy for debugging in the browser console.
-    (window as unknown as { aiDj: AudioEngine }).aiDj = e;
-    return e;
-  });
+  const [engine] = useState(() => new AudioEngine());
   useEngine(engine);
+  useEffect(() => {
+    // Handy for debugging in the browser console. Set here rather than above
+    // because in development React builds the engine twice and keeps one.
+    (window as unknown as { aiDj: AudioEngine }).aiDj = engine;
+  }, [engine]);
 
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState<[boolean, boolean]>([false, false]);

@@ -1,6 +1,7 @@
 // The mixer: two decks, a crossfader and a master output.
 
 import { Deck, makeLoadedTrack } from './deck';
+import playerUrl from './player.worklet.ts?worker&url';
 import { computePeaks } from './peaks';
 import { syncTo } from './beats';
 import { CUT_LEAD_BARS, barAt, planTransition, type TransitionPlan } from './structure';
@@ -31,6 +32,8 @@ export class AudioEngine {
   private clockPerf = 0;
   private held = new Set<1 | 2>(); // decks being dragged on the waveform
   private coachCache: { at: number; version: number; view: CoachView } | null = null;
+  // Loads the audio-thread player the decks play through.
+  private readonly ready: Promise<void>;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -47,6 +50,9 @@ export class AudioEngine {
     this.master.gain.value = this.masterVolume;
     const changed = () => this.emit();
     this.decks = [new Deck(1, this.ctx, this.master, changed), new Deck(2, this.ctx, this.master, changed)];
+    this.ready = this.ctx.audioWorklet.addModule(playerUrl).then(() => {
+      for (const d of this.decks) d.attachPlayer();
+    });
     this.applyCrossfader(0);
     // Checks transitions and runs Auto mode. 25 ms is well under a beat.
     setInterval(() => this.tick(), 25);
@@ -61,6 +67,7 @@ export class AudioEngine {
   }
 
   async loadTrack(deckId: 1 | 2, trackId: string, title: string, file: Blob, analysis: TrackAnalysis): Promise<void> {
+    await this.ready;
     await this.ctx.resume();
     const buffer = await this.ctx.decodeAudioData(await file.arrayBuffer());
     const peaks = computePeaks(buffer);

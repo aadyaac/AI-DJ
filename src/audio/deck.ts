@@ -1,7 +1,10 @@
-// One turntable: plays a decoded track at an adjustable speed, through its
-// own trim, 3-band EQ and channel fader.
+// One turntable: plays a decoded track at an adjustable speed (with key lock
+// on, without changing its pitch), through its own trim, 3-band EQ, filter
+// and channel fader. The audio itself is played on the audio thread by the
+// deck-player worklet (player.worklet.ts).
 
 import { beatGrid, nearestBeatTime, type BeatGrid } from './beats';
+import type { PlayerCommand, PlayerEvent } from './player.worklet';
 import type { Peaks } from './peaks';
 import { analyzeStructure, phraseEntry, type Structure } from './structure';
 import type { TrackAnalysis } from '../types';
@@ -15,6 +18,11 @@ export interface LoadedTrack {
   grid: BeatGrid;
   structure: Structure;
 }
+
+// Changes are scheduled this far ahead, so the audio thread can apply them
+// at an exact sample (both decks stay in step) instead of whenever its
+// message happens to arrive.
+const LEAD = 0.02;
 
 // Loudness (average RMS) every track is trimmed to on loading.
 const TARGET_LOUDNESS_DB = -13;
@@ -39,6 +47,7 @@ export class Deck {
   rate = 1;
   cuePoint = 0;
   quantize = true;
+  keyLock = true; // tempo changes keep the pitch (like "master tempo" on a CDJ)
   synced = false; // follows the other deck's tempo and beats
   finished = false; // was mixed out of; wants a new track
   eq = { low: 0, mid: 0, high: 0 };
@@ -46,7 +55,8 @@ export class Deck {
   trimValue = 0; // -1..1 => -12..+12 dB
   volume = 0.8; // channel fader 0..1
 
-  private source: AudioBufferSourceNode | null = null;
+  private player: AudioWorkletNode | null = null; // created once the worklet has loaded
+  private playId = 0;
   private startedAt = 0; // context time when playback (re)started
   private offset = 0; // track position at startedAt
 
@@ -88,6 +98,29 @@ export class Deck {
     this.setVolume(this.volume);
   }
 
+  // Called by the engine once the player worklet has loaded.
+  attachPlayer(): void {
+    if (this.player) return;
+    const node = new AudioWorkletNode(this.ctx, 'deck-player', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+    });
+    node.port.onmessage = (e: MessageEvent<PlayerEvent>) => {
+      if (e.data.type !== 'ended' || e.data.id !== this.playId || !this.playing) return;
+      // Reached the end of the track.
+      this.playing = false;
+      this.offset = this.duration;
+      this.onChange();
+    };
+    node.connect(this.trim);
+    this.player = node;
+  }
+
+  private send(cmd: PlayerCommand, transfer: Transferable[] = []): void {
+    this.player?.port.postMessage(cmd, transfer);
+  }
+
   get duration(): number {
     return this.track?.buffer.duration ?? 0;
   }
@@ -95,6 +128,8 @@ export class Deck {
   // Current position in the track, in seconds.
   get position(): number {
     if (!this.playing) return this.offset;
+    // Can be a little before `offset` for the moment between asking to play
+    // and the audio starting.
     return Math.min(this.duration, this.offset + (this.ctx.currentTime - this.startedAt) * this.rate);
   }
 
@@ -120,6 +155,9 @@ export class Deck {
     this.stopSource();
     this.playing = false;
     this.track = track;
+    // The audio thread gets its own copy of the samples.
+    const channels = Array.from({ length: track.buffer.numberOfChannels }, (_, c) => track.buffer.getChannelData(c).slice());
+    this.send({ type: 'load', channels }, channels.map((c) => c.buffer));
     this.finished = false;
     // Cue at the start of the first full phrase, which is where DJs start a
     // track so its phrases line up with the one playing.
@@ -142,7 +180,7 @@ export class Deck {
 
   pause(): void {
     if (!this.playing) return;
-    this.offset = this.position;
+    this.offset = this.positionAt(this.ctx.currentTime + LEAD); // where it will stop
     this.stopSource();
     this.playing = false;
     this.onChange();
@@ -172,9 +210,10 @@ export class Deck {
     if (!this.track) return;
     const t = Math.max(0, Math.min(this.duration - 0.01, time));
     if (this.playing) {
-      this.stopSource();
-      this.offset = t;
-      this.startSource();
+      // `t` is where the track should be now; playback restarts LEAD later,
+      // a little further on.
+      this.offset = t + LEAD * this.rate;
+      this.startSource(); // replaces what's playing
     } else {
       this.offset = t;
     }
@@ -183,11 +222,18 @@ export class Deck {
 
   setRate(rate: number): void {
     if (this.playing) {
-      this.offset = this.position;
-      this.startedAt = this.ctx.currentTime;
+      const at = this.ctx.currentTime + LEAD;
+      this.offset = this.positionAt(at);
+      this.startedAt = at;
+      this.send({ type: 'rate', at, rate });
     }
     this.rate = rate;
-    this.source?.playbackRate.setValueAtTime(rate, this.ctx.currentTime);
+    this.onChange();
+  }
+
+  setKeyLock(on: boolean): void {
+    this.keyLock = on;
+    if (this.playing) this.send({ type: 'keylock', at: this.ctx.currentTime + LEAD, on });
     this.onChange();
   }
 
@@ -239,34 +285,14 @@ export class Deck {
 
   private startSource(): void {
     if (!this.track) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.track.buffer;
-    src.playbackRate.value = this.rate;
-    src.connect(this.trim);
-    src.onended = () => {
-      if (this.source !== src) return;
-      // Reached the end of the track.
-      this.source = null;
-      this.playing = false;
-      this.offset = this.duration;
-      this.onChange();
-    };
-    this.startedAt = this.ctx.currentTime;
-    src.start(0, this.offset);
-    this.source = src;
+    const at = this.ctx.currentTime + LEAD;
+    this.startedAt = at;
+    this.playId++;
+    this.send({ type: 'play', at, position: this.offset, rate: this.rate, keyLock: this.keyLock, id: this.playId });
   }
 
   private stopSource(): void {
-    if (!this.source) return;
-    const src = this.source;
-    this.source = null;
-    src.onended = null;
-    try {
-      src.stop();
-    } catch {
-      // already stopped
-    }
-    src.disconnect();
+    this.send({ type: 'stop', at: this.ctx.currentTime + LEAD });
   }
 }
 
