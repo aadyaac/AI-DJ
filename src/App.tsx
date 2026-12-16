@@ -478,7 +478,7 @@ export default function App() {
       </header>
 
       <ScrollingWaveforms engine={engine} />
-      <TransitionCoach engine={engine} nextUp={nextUp} onAdjust={plan ? () => setView('plan') : null} />
+      <TransitionCoach engine={engine} nextUp={nextUp} onAdjust={plan ? () => setView('plan') : null} onMessage={setMessage} />
 
       <main className="decks">
         <DeckPanel engine={engine} id={1} loading={loading[0]} />

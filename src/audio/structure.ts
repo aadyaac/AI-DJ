@@ -3,6 +3,7 @@
 // outro). Songs in dance and pop music are built from 8/16/32-bar phrases,
 // so transitions sound best when they start on a phrase boundary.
 
+import { DEFAULT_PREFS, type BlendPrefs } from '../library/blendRatings';
 import { nearestBeatTime, type BeatGrid } from './beats';
 import { PEAKS_PER_SECOND, type Peaks } from './peaks';
 import { LEAD_RATE } from '../analysis/vocals';
@@ -226,7 +227,7 @@ export function vocalClash(outLead: number[], from: number, inLead: number[], en
   return sum / bars;
 }
 
-const CLASH = 0.12; // above this, two vocals would be heard over each other
+// Above DEFAULT_PREFS.clashLimit (0.12), two vocals would be heard over each other.
 const QUIET = 0.3; // a bar with lead below this has no vocals to speak of
 
 // When and how to mix from `outgoing` into `incoming`. With no incoming
@@ -234,8 +235,11 @@ const QUIET = 0.3; // a bar with lead below this has no vocals to speak of
 export function planTransition(
   outgoing: Structure,
   incoming: Incoming | null,
-  options: { cut?: boolean; energyUp?: boolean; stems?: boolean } = {},
+  options: { cut?: boolean; energyUp?: boolean; stems?: boolean; prefs?: BlendPrefs } = {},
 ): TransitionPlan | null {
+  const prefs = options.prefs ?? DEFAULT_PREFS;
+  const avoid = new Set(prefs.avoid);
+  const clashLimit = prefs.clashLimit;
   if (outgoing.bars < PHRASE_BARS) return null;
   const o = outgoing.phraseStart ?? 0;
   const hasOutro = outgoing.outroBars >= PHRASE_BARS;
@@ -287,13 +291,36 @@ export function planTransition(
   let why = style === 'long' ? 'both tracks have long, quiet ends' : 'one of the tracks starts or ends at full energy';
 
   // A big step up in energy: build into it and drop it on the downbeat.
-  if (options.energyUp && incoming && incoming.introBars >= PHRASE_BARS) {
+  if (options.energyUp && incoming && incoming.introBars >= PHRASE_BARS && !avoid.has('build')) {
     style = 'build';
     bars = Math.min(16, Math.floor(incoming.introBars / PHRASE_BARS) * PHRASE_BARS);
     why = 'the next track is much more energetic';
   }
+
+  // What the DJ's ratings say.
+  if (style === 'long' && avoid.has('long') && !avoid.has('short')) {
+    style = 'short';
+    bars = 8;
+    why = 'you rated long blends down';
+  } else if (style === 'short' && avoid.has('short') && !avoid.has('long') && (hasOutro || hasIntro)) {
+    style = 'long';
+    bars = PHRASE_BARS * 2;
+    why = 'you rated short blends down';
+  }
+  if (style !== 'build') {
+    // Shorter or longer, within what the tracks allow (long blends need
+    // quiet ends to blend over).
+    const room = style === 'long' ? Math.min(32, Math.max(outgoing.outroBars, PHRASE_BARS)) : hasOutro || hasIntro ? 16 : 8;
+    if (prefs.lengthBias <= -0.5 && bars > 4) {
+      bars = Math.max(4, bars / 2);
+      why += ' (kept short: you rated blends too long)';
+    } else if (prefs.lengthBias >= 0.5 && bars * 2 <= room) {
+      bars *= 2;
+      why += ' (made longer: you rated blends too short)';
+    }
+  }
   const mixOut = mixOutFor(bars);
-  if (!incoming || vocalClash(outLead, mixOut, inLead, entry, bars) <= CLASH) return make(style, mixOut, bars, why);
+  if (!incoming || vocalClash(outLead, mixOut, inLead, entry, bars) <= clashLimit) return make(style, mixOut, bars, why);
   // With stems the vocals can be swapped cleanly, however much they overlap.
   if (options.stems) return make(style, mixOut, bars, `${why}; the vocals swap on the downbeat (stems)`);
 
@@ -305,25 +332,28 @@ export function planTransition(
       const bar = mixOut + shift;
       if (bar < o || bar + b > outgoing.bars) continue;
       const clash = vocalClash(outLead, bar, inLead, entry, b);
-      if (clash <= CLASH) options2.push({ bar, bars: b, cost: Math.abs(shift) / PHRASE_BARS + (bars - b) / bars + clash });
+      if (clash <= clashLimit) options2.push({ bar, bars: b, cost: Math.abs(shift) / PHRASE_BARS + (bars - b) / bars + clash });
     }
   }
   options2.sort((a, b) => a.cost - b.cost);
   if (options2.length) {
     const best = options2[0];
-    const s2: BlendStyle = style === 'build' ? 'build' : best.bars >= 16 ? 'long' : 'short';
+    let s2: BlendStyle = style === 'build' ? 'build' : best.bars >= 16 ? 'long' : 'short';
+    if (avoid.has(s2) && s2 !== 'build') s2 = s2 === 'long' ? 'short' : 'long';
     return make(s2, best.bar, best.bars, 'kept short or moved so the vocals don\'t overlap');
   }
 
   // Loop a bar of the old track that has no vocals (the most recent one in
   // the phrase before the mix point), and bring the new track in over it.
-  for (let bar = mixOut - 1; bar >= Math.max(o, mixOut - PHRASE_BARS); bar--) {
+  for (let bar = mixOut - 1; !avoid.has('loop') && bar >= Math.max(o, mixOut - PHRASE_BARS); bar--) {
     if ((outLead[bar] ?? 1) < QUIET && (outgoing.intensity[bar] ?? 0) > 0.3) {
       const b = Math.min(8, Math.max(4, bars));
       return make('loop', bar + 1, b, 'the vocals would overlap, so the old track loops a bar without vocals', { loopBar: bar });
     }
   }
 
-  // Nothing else keeps the vocals apart: echo out and drop the new track.
+  // Nothing else keeps the vocals apart: echo out and drop the new track
+  // (or, if the DJ doesn't like echo-outs, a very short blend).
+  if (avoid.has('echo')) return make('short', mixOut, 4, 'both tracks have vocals; kept to 4 bars (you rated echo-outs down)');
   return make('echo', mixOut, 0.25, 'both tracks have vocals all the way through');
 }

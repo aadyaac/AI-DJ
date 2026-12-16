@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { AudioEngine } from '../audio/engine';
 import type { CoachView } from '../audio/coach';
 import { useAnimationFrame } from '../hooks';
+import { BlendRater } from './BlendRater';
 
 export interface NextUp {
   title: string;
@@ -18,10 +19,12 @@ export function TransitionCoach({
   engine,
   nextUp,
   onAdjust,
+  onMessage,
 }: {
   engine: AudioEngine;
   nextUp: NextUp | null;
   onAdjust: (() => void) | null; // open the set plan to change it mid-set
+  onMessage: (m: string) => void;
 }) {
   const [view, setView] = useState<CoachView>(() => engine.coachView());
   const key = useRef('');
@@ -62,6 +65,7 @@ export function TransitionCoach({
             <div className="swap" style={{ left: `${view.progress.swapAt * 100}%` }} />
           </div>
         )}
+        {!engine.transition && <BlendRater engine={engine} onMessage={onMessage} />}
       </div>
       {nextUp && (
         <div className="coach-next" title={nextUp.reason}>

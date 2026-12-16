@@ -555,6 +555,87 @@ select {
   font-size: 12.5px;
 }
 
+/* Rating the blend that just finished. */
+.blend-rate {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.blend-rate .btn.small {
+  padding: 2px 8px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.br-q {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.br-q b {
+  color: var(--text);
+}
+
+.br-down.on {
+  border-color: var(--pink);
+}
+
+.br-close {
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.blend-rate.thanks {
+  color: var(--green);
+}
+
+.br-pop {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: min(420px, 90vw);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #12121f;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+}
+
+.br-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.br-chips .chip.on {
+  border-color: var(--pink);
+  background: rgba(255, 95, 210, 0.18);
+  color: var(--text);
+}
+
+.br-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.br-done {
+  border-color: var(--pink);
+}
+
 .coach-next {
   flex: none;
   max-width: 30%;

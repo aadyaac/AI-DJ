@@ -11,6 +11,7 @@ import { coach, mixTarget, needsCut, type ActiveTransition, type CoachView, type
 import type { TrackAnalysis } from '../types';
 import { applyGridEdit, type GridEdit } from './gridEdit';
 import { Sampler, type SampleId } from './sampler';
+import { learnPrefs, loadBlends, saveBlends, type BlendPrefs, type BlendProblem, type BlendRecord } from '../library/blendRatings';
 import { demucsAvailable, hasSavedStems, hqStems, quickStems } from './stemSplitter';
 
 // Jog wheel, stopped: seconds moved per tick of the wheel.
@@ -53,6 +54,11 @@ export class AudioEngine {
   } | null = null;
   // Echo out: the echo is switched on a beat before the cut (target bar).
   private echoArmed: number | null = null;
+  // Auto's blends, rated by the DJ, and what Auto learned from the ratings.
+  blends: BlendRecord[] = loadBlends();
+  blendPrefs: BlendPrefs = learnPrefs(this.blends);
+  // The blend that just finished, waiting for a rating.
+  lastBlend: BlendRecord | null = null;
   // Messages for the DJ (shown at the top of the screen).
   onMessage: ((text: string) => void) | null = null;
   // Split every track into stems as it loads while Auto is on, so blends
@@ -572,7 +578,7 @@ export class AudioEngine {
     const { out, inc } = this.pair();
     if (this.transition && this.auto) this.transition.elapsedBars = (t - this.auto.startTime) / this.auto.barSeconds;
     const incView = { ...view(inc), energyUp: this.energyUp(out, inc) };
-    const result = coach(out.track ? view(out) : null, incView, this.transition, this.autoMix);
+    const result = coach(out.track ? view(out) : null, incView, this.transition, this.autoMix, this.blendPrefs);
     this.coachCache = { at: t, version: this.version, view: result };
     return result;
   }
@@ -582,7 +588,7 @@ export class AudioEngine {
     if (!out.track || !inc.track) return null;
     const cut = needsCut(out.bpm, out, { bpm: inc.track.analysis.bpm, steady: inc.steady });
     const stems = out.stems.state === 'ready' && inc.stems.state === 'ready';
-    return planTransition(out.track.structure, inc.track.structure, { cut, energyUp: this.energyUp(out, inc), stems });
+    return planTransition(out.track.structure, inc.track.structure, { cut, energyUp: this.energyUp(out, inc), stems, prefs: this.blendPrefs });
   }
 
   // The next track is much more energetic than the one playing.
@@ -840,6 +846,7 @@ export class AudioEngine {
     // Echo: over a beat after the cut, once the old track is silent.
     const end = style === 'echo' ? a.startTime + a.barSeconds / BEATS_PER_BAR : a.startTime + tr.bars * a.barSeconds;
     if (now >= end) {
+      this.noteBlend(out, inc, a.plan, a.startTime);
       out.pause();
       out.finished = true;
       out.setLoopRange(null);
@@ -853,6 +860,44 @@ export class AudioEngine {
       this.auto = null;
       this.emit();
     }
+  }
+
+  // Keeps a record of a finished Auto blend, to be rated.
+  private noteBlend(out: Deck, inc: Deck, plan: TransitionPlan, startTime: number): void {
+    if (!out.track || !inc.track) return;
+    const record: BlendRecord = {
+      id: crypto.randomUUID(),
+      at: Date.now(),
+      from: { id: out.track.id, title: out.track.title },
+      to: { id: inc.track.id, title: inc.track.title },
+      style: plan.style,
+      bars: plan.bars,
+      stems: plan.stemSwap,
+    };
+    if (this.recorder.recording) {
+      record.recordingAt = Math.max(0, Math.round(this.recorder.seconds - (this.ctx.currentTime - startTime)));
+    }
+    this.blends = [...this.blends, record].slice(-500);
+    saveBlends(this.blends);
+    this.lastBlend = record;
+  }
+
+  // 👍 / 👎 on a blend, and what was wrong with it. Auto's next blends
+  // follow the ratings.
+  rateBlend(id: string, rating: 'up' | 'down' | null, problems: BlendProblem[] = []): void {
+    this.blends = this.blends.map((b) => (b.id === id ? { ...b, rating: rating ?? undefined, problems: rating === 'down' ? problems : undefined } : b));
+    saveBlends(this.blends);
+    if (this.lastBlend?.id === id) this.lastBlend = this.blends.find((b) => b.id === id) ?? null;
+    this.blendPrefs = learnPrefs(this.blends);
+    this.emit();
+  }
+
+  // Forget every rating.
+  resetBlendRatings(): void {
+    this.blends = this.blends.map(({ rating: _r, problems: _p, ...b }) => b);
+    saveBlends(this.blends);
+    this.blendPrefs = learnPrefs(this.blends);
+    this.emit();
   }
 
   // Back to neutral after Auto has used a deck's EQ, filter and echo (the

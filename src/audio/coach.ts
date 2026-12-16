@@ -2,6 +2,7 @@
 // what to do during the blend. Pure logic over plain numbers, so it can be
 // unit-tested without Web Audio.
 
+import type { BlendPrefs } from '../library/blendRatings';
 import { mixAdvice, parseCamelot, tempoDifference, MAX_TEMPO_CHANGE } from '../music/camelot';
 import {
   BEATS_PER_BAR,
@@ -129,7 +130,13 @@ function pairTips(out: DeckView, inc: DeckView, auto: boolean): string[] {
   return tips;
 }
 
-export function coach(out: DeckView | null, inc: DeckView | null, active: ActiveTransition | null, auto: boolean): CoachView {
+export function coach(
+  out: DeckView | null,
+  inc: DeckView | null,
+  active: ActiveTransition | null,
+  auto: boolean,
+  prefs?: BlendPrefs,
+): CoachView {
   const base: CoachView = { tone: 'idle', headline: '', detail: '', tips: [], countdown: null, progress: null, marker: null };
   if (!out || !out.title || !out.structure) {
     return { ...base, headline: 'Load a track onto a deck to start', detail: 'Use the 1 and 2 buttons in your collection below.' };
@@ -198,7 +205,7 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
   }
 
   const cut = inc?.title ? needsCut(out.bpm * out.rate, out, inc) : false;
-  const plan = planTransition(s, inc?.structure ?? null, { cut, energyUp: inc?.energyUp, stems: !!out.stems && !!inc?.stems });
+  const plan = planTransition(s, inc?.structure ?? null, { cut, energyUp: inc?.energyUp, stems: !!out.stems && !!inc?.stems, prefs });
   if (!plan) return { ...base, headline: `Deck ${out.id}'s track is very short`, detail: 'Mix whenever you like.' };
   const target = mixTarget(s, plan, out.playing ? barNow : 0);
   const marker =
