@@ -2,7 +2,7 @@
 
 A DJ app for the browser that mixes your own music, with AI that plans the set, picks each next track and handles the transitions. It works on a laptop or a phone, and your music never leaves your device.
 
-**[▶ Try the live demo](https://aadyaac.github.io/AI-DJ-/)**: press **Try it with 5 demo tracks**, then **AUTO**, and listen to it mix.
+**[▶ Try the live demo](https://aadyaac.github.io/AI-DJ/)**: press **Try it with 5 demo tracks**, then **AUTO**, and listen to it mix.
 
 ![AI DJ mixing two tracks: beat-synced waveforms, the transition coach, and the collection rated by how well each track mixes next](docs/screenshot.png)
 
