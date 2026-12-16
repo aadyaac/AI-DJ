@@ -20,6 +20,10 @@ export interface TrackAnalysis {
   // Added in version 3: vocals and lead melody, LEAD_RATE (4) values a
   // second, each 0..1 (see analysis/vocals.ts).
   lead?: number[];
+  // Set when the tempo or beat grid was fixed by hand (see audio/gridEdit.ts);
+  // autoGrid is what the analysis found, for Reset.
+  gridEdited?: boolean;
+  autoGrid?: { bpm: number; grid: { anchor: number; period: number }; downbeat: number };
 }
 
 // Bump when the analysis changes in a way saved tracks should pick up.

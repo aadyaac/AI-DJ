@@ -15,6 +15,7 @@ import { TransitionCoach } from './components/TransitionCoach';
 import { useEngine } from './hooks';
 import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './library/store';
 import { ANALYSIS_VERSION, type Track } from './types';
+import { keepGridEdits } from './audio/gridEdit';
 import { matchWord, rankNext, scoreNext } from './music/picker';
 import { nextStep, type SetPlan } from './music/setPlan';
 import { adaptPlan, loadSavedPlan, makePlan, savePlan } from './library/planner';
@@ -115,6 +116,14 @@ export default function App() {
     [update],
   );
 
+  // A beat grid fixed on a deck is saved with the track.
+  useEffect(() => {
+    engine.onTrackEdited = (id, analysis) => update(id, { analysis });
+    return () => {
+      engine.onTrackEdited = null;
+    };
+  }, [engine, update]);
+
   // Load the saved library, and finish analysing anything that was
   // interrupted. Tracks analysed by an older version are quietly analysed
   // again (they stay usable meanwhile) to pick up the precise beat grid.
@@ -129,7 +138,8 @@ export default function App() {
           if (file) runAnalysis(t.id, file);
         } else if (t.status === 'ready' && t.analysis?.version !== ANALYSIS_VERSION) {
           const file = await loadAudio(t.id);
-          if (file) void analyzeFile(t.id, file).then((analysis) => update(t.id, { analysis }), () => undefined);
+          // A grid fixed by hand is kept.
+          if (file) void analyzeFile(t.id, file).then((analysis) => update(t.id, { analysis: keepGridEdits(t.analysis, analysis) }), () => undefined);
         }
       }
     });

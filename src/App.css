@@ -859,6 +859,96 @@ select {
 .deck-bpm {
   text-align: right;
   display: grid;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 2px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.deck-bpm:not(:disabled):hover,
+.deck-bpm.on {
+  border-color: var(--line);
+  background: var(--panel-2);
+}
+
+.grid-word {
+  font-style: normal;
+}
+
+.deck-bpm:disabled {
+  cursor: default;
+}
+
+/* A grid fixed by hand: the BPM is underlined in the deck colour. */
+.deck-bpm.edited strong {
+  text-decoration: underline 2px var(--violet, #a77bff);
+  text-underline-offset: 3px;
+}
+
+/* ---------- Beat grid editor (over the deck's controls) ---------- */
+.grid-editor {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #12121f;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.45);
+}
+
+.ge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ge-title {
+  font-size: 14px;
+}
+
+.ge-note {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ge-label {
+  width: 52px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ge-bpm {
+  width: 72px;
+  text-align: center;
+  font: inherit;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  padding: 5px 4px;
+}
+
+.ge-tap:active {
+  background: var(--pink);
+  color: #0a0a12;
+}
+
+.ge-use,
+.ge-one {
+  border-color: var(--pink);
 }
 
 .deck-bpm strong {
@@ -2071,11 +2161,12 @@ tr.suggested td {
     font-size: 0; /* key badge only; the key's name doesn't fit */
   }
   .deck-bpm {
-    flex-basis: 100%;
+    margin-left: auto;
     display: flex;
     align-items: baseline;
     justify-content: flex-end;
     gap: 4px;
+    padding: 0 4px;
     margin-top: -18px; /* beside the key badge */
   }
   .deck-bpm strong {
@@ -2274,6 +2365,22 @@ tr.suggested td {
   }
   .plan-form textarea {
     min-height: 72px;
+  }
+
+  .grid-word {
+    display: none;
+  }
+  /* The beat grid editor sits above the bottom bar, full width. */
+  .grid-editor {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(118px + env(safe-area-inset-bottom));
+    z-index: 6;
+  }
+  .grid-editor .btn.small {
+    min-height: 38px;
+    min-width: 40px;
   }
 
   /* Bottom bar: crossfader always in reach, and the tabs. */

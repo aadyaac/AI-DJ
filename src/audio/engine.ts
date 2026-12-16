@@ -9,6 +9,7 @@ import { syncTo } from './beats';
 import { BEATS_PER_BAR, CUT_LEAD_BARS, barAt, barTime, planTransition, type TransitionPlan } from './structure';
 import { coach, mixTarget, needsCut, type ActiveTransition, type CoachView, type DeckView } from './coach';
 import type { TrackAnalysis } from '../types';
+import { applyGridEdit, type GridEdit } from './gridEdit';
 
 // Jog wheel, stopped: seconds moved per tick of the wheel.
 const JOG_SECONDS = 0.01;
@@ -49,6 +50,10 @@ export class AudioEngine {
   } | null = null;
   // Echo out: the echo is switched on a beat before the cut (target bar).
   private echoArmed: number | null = null;
+  // Told when the DJ fixes a track's beat grid, so the library saves it.
+  onTrackEdited: ((trackId: string, analysis: TrackAnalysis) => void) | null = null;
+  // Decks with the beat-grid click on, and the last beat each has clicked.
+  readonly metronome = new Map<1 | 2, number>();
   // Loads the audio-thread player the decks play through.
   private readonly ready: Promise<void>;
 
@@ -97,6 +102,59 @@ export class AudioEngine {
     const buffer = await this.ctx.decodeAudioData(await file.arrayBuffer());
     const peaks = computePeaks(buffer);
     this.deck(deckId).load(makeLoadedTrack(trackId, title, analysis, buffer, peaks));
+  }
+
+  // Fix the beat grid of the track on a deck. It keeps playing; a synced
+  // deck lines up again with the corrected beats.
+  editGrid(deckId: 1 | 2, edit: GridEdit): void {
+    const d = this.deck(deckId);
+    const t = d.track;
+    if (!t) return;
+    const analysis = applyGridEdit(t.analysis, edit);
+    if (analysis === t.analysis) return;
+    d.updateTrack(makeLoadedTrack(t.id, t.title, analysis, t.buffer, t.peaks));
+    if (this.metronome.has(deckId)) this.metronome.set(deckId, -Infinity);
+    // The same track on the other deck gets the fix too.
+    const o = this.other(deckId);
+    if (o.track?.id === t.id) o.updateTrack(makeLoadedTrack(t.id, t.title, analysis, o.track.buffer, o.track.peaks));
+    if (d.synced) this.align(deckId, true);
+    else if (o.synced) this.align(o.id, true);
+    this.onTrackEdited?.(t.id, analysis);
+    this.emit();
+  }
+
+  // A click on every beat of the deck's grid (higher on the "one"), to check
+  // the grid by ear. It plays through the deck, so it follows its fader and
+  // headphone cue.
+  setMetronome(deckId: 1 | 2, on: boolean): void {
+    if (on) this.metronome.set(deckId, -Infinity);
+    else this.metronome.delete(deckId);
+    this.emit();
+  }
+
+  private clicks(): void {
+    const now = this.ctx.currentTime;
+    for (const [id, last] of this.metronome) {
+      const d = this.deck(id);
+      const t = d.track;
+      if (!t || !d.playing) continue;
+      const g = t.grid;
+      const pos = d.positionAt(now);
+      // Beats in the next 120 ms. After a jump back (a seek or a loop
+      // coming round) count again from here.
+      let lastBeat = Math.floor((pos - g.anchor) / g.period) < last - 1 ? -Infinity : last;
+      for (let k = Math.ceil((pos - g.anchor) / g.period); ; k++) {
+        const beatTime = g.anchor + k * g.period;
+        const when = now + (beatTime - pos) / d.rate;
+        if (when > now + 0.12) break;
+        if (k <= lastBeat || when < now) continue;
+        if (d.loop && beatTime >= d.loop.end) break;
+        const bars = (beatTime - t.structure.firstDownbeat) / t.structure.barDuration;
+        d.click(when, Math.abs(bars - Math.round(bars)) < 0.01);
+        lastBeat = k;
+      }
+      this.metronome.set(id, lastBeat);
+    }
   }
 
   // `at`: start at that context time. `align`: line a synced deck's beats
@@ -456,6 +514,7 @@ export class AudioEngine {
   }
 
   private tick(): void {
+    if (this.metronome.size) this.clicks();
     if (this.held.size) return;
     const leader = this.deck(this.leader);
     const other = this.other(this.leader);

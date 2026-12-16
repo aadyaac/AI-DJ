@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { GridEditor } from './GridEditor';
 import type { AudioEngine } from '../audio/engine';
 import { camelotColor, keyName, parseCamelot } from '../music/camelot';
 import { formatTime, useAnimationFrame } from '../hooks';
@@ -15,6 +16,13 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
   const remaining = useRef<HTMLSpanElement>(null);
   const platter = useRef<SVGGElement>(null);
   const beatDots = useRef<HTMLDivElement>(null);
+  const [gridOpen, setGridOpen] = useState(false);
+  // A new track closes the editor (and its click).
+  const trackId = t?.id;
+  useEffect(() => {
+    setGridOpen(false);
+    engine.setMetronome(id, false);
+  }, [trackId, engine, id]);
 
   // Times, the spinning platter and the beat counter move every frame.
   useAnimationFrame(() => {
@@ -53,10 +61,20 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
             </span>
           )}
         </div>
-        <div className="deck-bpm">
+        <button
+          className={`deck-bpm${gridOpen ? ' on' : ''}${t?.analysis.gridEdited ? ' edited' : ''}`}
+          disabled={!t}
+          onClick={() => {
+            if (gridOpen) engine.setMetronome(id, false);
+            setGridOpen(!gridOpen);
+          }}
+          title="Wrong tempo or beats? Click to fix the beat grid"
+        >
           <strong>{t ? deck.bpm.toFixed(1) : '--.-'}</strong>
-          <span>BPM</span>
-        </div>
+          <span>
+            BPM{t && <em className="grid-word"> · GRID</em>}
+          </span>
+        </button>
       </div>
 
       <div className="deck-times">
@@ -159,6 +177,16 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
       </div>
 
       <Pads engine={engine} id={id} />
+      {gridOpen && t && (
+        <GridEditor
+          engine={engine}
+          id={id}
+          onClose={() => {
+            engine.setMetronome(id, false);
+            setGridOpen(false);
+          }}
+        />
+      )}
     </section>
   );
 }

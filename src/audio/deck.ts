@@ -228,6 +228,15 @@ export class Deck {
     this.onChange();
   }
 
+  // The same audio with a changed analysis (the beat grid was fixed by
+  // hand): carries on playing, with the new grid from now on.
+  updateTrack(track: LoadedTrack): void {
+    if (!this.track || this.track.id !== track.id) return;
+    this.track = track;
+    this.updateEchoTime();
+    this.onChange();
+  }
+
   // `at`: start at that exact context time (Auto starts the next track on
   // the bar line this way); otherwise as soon as possible.
   play(at?: number): void {
@@ -407,6 +416,19 @@ export class Deck {
     if (!this.playing || !this.quantize) return cue;
     const here = this.position;
     return cue + (here - this.beatBefore(here));
+  }
+
+  // One metronome click at context time `when` (higher on the "one").
+  click(when: number, one: boolean): void {
+    const osc = this.ctx.createOscillator();
+    osc.frequency.value = one ? 2000 : 1200;
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0, when);
+    env.gain.linearRampToValueAtTime(one ? 0.5 : 0.3, when + 0.001);
+    env.gain.exponentialRampToValueAtTime(0.001, when + 0.04);
+    osc.connect(env).connect(this.filter);
+    osc.start(when);
+    osc.stop(when + 0.05);
   }
 
   // ---- Echo ----
