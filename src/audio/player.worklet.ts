@@ -8,6 +8,7 @@ import './tap.worklet'; // the mix tap lives in the same module
 
 export type PlayerCommand =
   | { type: 'load'; channels: Float32Array[] }
+  | { type: 'stems'; channels: Int16Array[] | null } // vocals, drums, bass (L, R each) on outputs 2-7
   | { type: 'play'; at: number; position: number; rate: number; keyLock: boolean; id: number; loop: Loop | null }
   | { type: 'stop'; at: number }
   | { type: 'rate'; at: number; rate: number }
@@ -30,7 +31,7 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, ctor: new () => AudioWorkletProcessor): void;
 
-type Timed = Exclude<PlayerCommand, { type: 'load' }>;
+type Timed = Exclude<PlayerCommand, { type: 'load' } | { type: 'stems' }>;
 
 class DeckPlayer extends AudioWorkletProcessor {
   private stretcher: Stretcher | null = null;
@@ -46,6 +47,8 @@ class DeckPlayer extends AudioWorkletProcessor {
         this.stretcher = new Stretcher(cmd.channels);
         this.playing = false;
         this.queue = [];
+      } else if (cmd.type === 'stems') {
+        this.stretcher?.setStems(cmd.channels);
       } else {
         this.queue.push(cmd);
         this.queue.sort((a, b) => a.at - b.at);

@@ -21,8 +21,14 @@ const STEP = 4; // compare every 4th sample when matching: plenty, and 4x faster
 // Periodic Hann window: two copies half a frame apart add up to exactly 1.
 const WINDOW = Float32Array.from({ length: FRAME }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / FRAME));
 
+// Samples as floats, or as 16-bit numbers (stems, to save memory).
+type Samples = Float32Array | Int16Array;
+
 export class Stretcher {
-  private readonly channels: Float32Array[];
+  // The track's left and right (a mono track uses its one channel twice),
+  // then any stems: output channel c plays source c.
+  private readonly channels: Samples[];
+  private readonly scale: number[]; // what each source's numbers are multiplied by
   private readonly length: number;
   private readonly mono: Float32Array; // for matching slices
 
@@ -45,12 +51,30 @@ export class Stretcher {
   private readyRead = 0;
 
   constructor(channels: Float32Array[]) {
-    this.channels = channels;
-    this.length = channels[0]?.length ?? 0;
+    const left = channels[0] ?? new Float32Array(0);
+    this.channels = [left, channels[1] ?? left];
+    this.scale = [1, 1];
+    this.length = left.length;
     this.mono = new Float32Array(this.length);
     for (const ch of channels) for (let i = 0; i < this.length; i++) this.mono[i] += ch[i];
-    this.tail = channels.map(() => new Float32Array(HOP));
-    this.ready = channels.map(() => new Float32Array(HOP));
+    this.tail = this.channels.map(() => new Float32Array(HOP));
+    this.ready = this.channels.map(() => new Float32Array(HOP));
+  }
+
+  // Stems to play alongside the track, on output channels 2 and up (16-bit,
+  // the same length as the track); null to drop them. Can change while
+  // playing: the stems join at the next slice.
+  setStems(stems: Int16Array[] | null): void {
+    this.channels.length = 2;
+    this.scale.length = 2;
+    this.tail.length = 2;
+    this.ready.length = 2;
+    for (const st of stems ?? []) {
+      this.channels.push(st);
+      this.scale.push(1 / 32767);
+      this.tail.push(new Float32Array(HOP));
+      this.ready.push(new Float32Array(HOP));
+    }
   }
 
   get trackLength(): number {
@@ -132,10 +156,14 @@ export class Stretcher {
       const i0 = Math.floor(p);
       const f = p - i0;
       for (let c = 0; c < out.length; c++) {
-        const ch = this.channels[Math.min(c, this.channels.length - 1)];
-        const a = i0 >= 0 && i0 < this.length ? ch[i0] : 0;
-        const b = i0 + 1 >= 0 && i0 + 1 < this.length ? ch[i0 + 1] : 0;
-        out[c][offset + i] = a + (b - a) * f;
+        const ch = this.channels[c];
+        if (!ch) {
+          out[c][offset + i] = 0;
+          continue;
+        }
+        const a = i0 >= 0 && i0 < ch.length ? ch[i0] : 0;
+        const b = i0 + 1 >= 0 && i0 + 1 < ch.length ? ch[i0 + 1] : 0;
+        out[c][offset + i] = (a + (b - a) * f) * this.scale[c];
       }
     }
     this.outPos += count;
@@ -152,9 +180,10 @@ export class Stretcher {
     this.frameStart = s - HOP;
     for (let c = 0; c < this.tail.length; c++) {
       const ch = this.channels[c];
+      const sc = this.scale[c];
       for (let i = 0; i < HOP; i++) {
         const k = s + i;
-        this.tail[c][i] = k >= 0 && k < this.length ? ch[k] * WINDOW[HOP + i] : 0;
+        this.tail[c][i] = k >= 0 && k < ch.length ? ch[k] * sc * WINDOW[HOP + i] : 0;
       }
     }
     this.readyCount = 0;
@@ -210,16 +239,18 @@ export class Stretcher {
     const s = this.nextSliceStart();
     for (let c = 0; c < this.ready.length; c++) {
       const ch = this.channels[c];
+      const sc = this.scale[c];
+      const len = ch.length;
       const ready = this.ready[c];
       const tail = this.tail[c];
       for (let i = 0; i < HOP; i++) {
         const k = s + i;
-        const v = k >= 0 && k < this.length ? ch[k] : 0;
+        const v = k >= 0 && k < len ? ch[k] * sc : 0;
         ready[i] = tail[i] + v * WINDOW[i];
       }
       for (let i = 0; i < HOP; i++) {
         const k = s + HOP + i;
-        tail[i] = k >= 0 && k < this.length ? ch[k] * WINDOW[HOP + i] : 0;
+        tail[i] = k >= 0 && k < len ? ch[k] * sc * WINDOW[HOP + i] : 0;
       }
     }
     this.frameStart = s;
@@ -234,8 +265,9 @@ export class Stretcher {
       if (this.readyRead >= this.readyCount) this.makeSlice();
       const n = Math.min(count - written, this.readyCount - this.readyRead);
       for (let c = 0; c < out.length; c++) {
-        const src = this.ready[Math.min(c, this.ready.length - 1)];
-        out[c].set(src.subarray(this.readyRead, this.readyRead + n), offset + written);
+        const src = this.ready[c];
+        if (src) out[c].set(src.subarray(this.readyRead, this.readyRead + n), offset + written);
+        else out[c].fill(0, offset + written, offset + written + n);
       }
       this.readyRead += n;
       written += n;

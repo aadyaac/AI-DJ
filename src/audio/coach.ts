@@ -28,6 +28,7 @@ export interface DeckView {
   structure: Structure | null;
   steady: boolean; // false if the tempo wanders (live drums), so syncing won't hold
   energyUp?: boolean; // (incoming deck) much more energetic than the one playing
+  stems?: boolean; // split into stems and ready
 }
 
 // Too far apart in tempo, or a tempo that wanders: cut instead of blending.
@@ -92,7 +93,7 @@ export function mixTarget(out: Structure, plan: TransitionPlan, barNow: number):
 
 // How the blend will go, in a few words.
 export function styleWords(plan: TransitionPlan): string {
-  const swap = plan.midSwap ? 'swapping the bass and vocals' : 'swapping the bass';
+  const swap = plan.stemSwap ? 'swapping the bass, and the vocals with stems' : plan.midSwap ? 'swapping the bass and vocals' : 'swapping the bass';
   switch (plan.style) {
     case 'echo':
       return plan.synced
@@ -197,7 +198,7 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
   }
 
   const cut = inc?.title ? needsCut(out.bpm * out.rate, out, inc) : false;
-  const plan = planTransition(s, inc?.structure ?? null, { cut, energyUp: inc?.energyUp });
+  const plan = planTransition(s, inc?.structure ?? null, { cut, energyUp: inc?.energyUp, stems: !!out.stems && !!inc?.stems });
   if (!plan) return { ...base, headline: `Deck ${out.id}'s track is very short`, detail: 'Mix whenever you like.' };
   const target = mixTarget(s, plan, out.playing ? barNow : 0);
   const marker =
@@ -260,7 +261,8 @@ export function coach(out: DeckView | null, inc: DeckView | null, active: Active
     } else if (plan.style === 'build') {
       tips.push(`Big step up in energy: bring Deck ${inc.id} in with its FILTER turned right (thin), open it up as you go, and cut over on the downbeat.`);
     }
-    if (plan.midSwap && plan.style !== 'echo') tips.push(`Both have vocals in the blend: keep Deck ${inc.id}'s MID down until the swap.`);
+    if (plan.stemSwap) tips.push(`Both decks have stems: keep Deck ${inc.id}'s VOCALS muted until the swap, then mute Deck ${out.id}'s and unmute Deck ${inc.id}'s.`);
+    else if (plan.midSwap && plan.style !== 'echo') tips.push(`Both have vocals in the blend: keep Deck ${inc.id}'s MID down until the swap.`);
   }
   if (!auto && !cut && inc.low > -0.5) tips.push(`Turn Deck ${inc.id}'s LOW down before you start, so the basslines don't clash.`);
 

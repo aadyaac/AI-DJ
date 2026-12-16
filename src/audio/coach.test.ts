@@ -84,7 +84,7 @@ describe('coach', () => {
 });
 
 describe('mixTarget', () => {
-  const plan = { mixOutBar: 96, mixOutTime: 192, bars: 16, bassSwapBar: 8, incomingStart: 0, style: 'long' as const, synced: true, midSwap: false, loopBar: null, why: '' };
+  const plan = { mixOutBar: 96, mixOutTime: 192, bars: 16, bassSwapBar: 8, incomingStart: 0, style: 'long' as const, synced: true, midSwap: false, stemSwap: false, loopBar: null, why: '' };
   it('uses the planned bar until a bar after it', () => {
     expect(mixTarget(s, plan, 50)).toBe(96);
     expect(mixTarget(s, plan, 96.9)).toBe(96);

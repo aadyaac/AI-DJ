@@ -9,6 +9,14 @@ import { loadHotCues, saveHotCues } from '../library/hotCues';
 import type { Peaks } from './peaks';
 import { analyzeStructure, phraseEntry, type Structure } from './structure';
 import type { TrackAnalysis } from '../types';
+import { STEM_NAMES, type StemName, type StemSet } from './stems';
+
+// Output channels of the deck player: the track (left, right), then the
+// vocals, drums and bass stems (left, right each).
+export const PLAYER_CHANNELS = 8;
+
+export type StemLevels = Record<StemName, number>;
+const ALL_ON: StemLevels = { vocals: 1, drums: 1, bass: 1, other: 1 };
 
 export interface LoadedTrack {
   id: string;
@@ -18,6 +26,7 @@ export interface LoadedTrack {
   peaks: Peaks;
   grid: BeatGrid;
   structure: Structure;
+  file?: Blob; // the original file (for splitting stems with Demucs)
 }
 
 // Changes are scheduled this far ahead, so the audio thread can apply them
@@ -70,6 +79,15 @@ export class Deck {
   echoOn = false;
   cueOn = false; // 🎧: in the headphones
   private readonly cueSend: GainNode;
+  // Stems: none, being split (progress 0..1), or playing alongside the track.
+  stems: { state: 'none' } | { state: 'splitting'; progress: number; kind: 'quick' | 'hq' } | { state: 'ready'; kind: 'quick' | 'hq' } = { state: 'none' };
+  stemLevels: StemLevels = { ...ALL_ON };
+  // The player's output: track = other + (vocals + drums + bass), so each
+  // stem's level is (its level - other's level) on top of the track at
+  // other's level. All at 1 plays the track as it is.
+  private readonly trackGain: GainNode;
+  private readonly stemGains: GainNode[]; // vocals, drums, bass
+  private readonly splitter: ChannelSplitterNode;
 
   private player: AudioWorkletNode | null = null; // created once the worklet has loaded
   // Fallback when the browser won't run the worklet (a phone on a plain
@@ -137,6 +155,21 @@ export class Deck {
     this.filter.connect(this.echoSend).connect(this.echoDelay).connect(tone).connect(feedback).connect(this.echoDelay);
     tone.connect(echoReturn).connect(output);
     this.setVolume(this.volume);
+
+    this.splitter = ctx.createChannelSplitter(PLAYER_CHANNELS);
+    const pair = (first: number, gain: GainNode) => {
+      const m = ctx.createChannelMerger(2);
+      this.splitter.connect(m, first, 0);
+      this.splitter.connect(m, first + 1, 1);
+      m.connect(gain).connect(this.trim);
+      return gain;
+    };
+    this.trackGain = pair(0, ctx.createGain());
+    this.stemGains = [2, 4, 6].map((first) => {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      return pair(first, g);
+    });
   }
 
   // False if this browser can't run the key lock player.
@@ -150,7 +183,9 @@ export class Deck {
     const node = new AudioWorkletNode(this.ctx, 'deck-player', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
-      outputChannelCount: [2],
+      outputChannelCount: [PLAYER_CHANNELS],
+      channelCountMode: 'explicit',
+      channelInterpretation: 'discrete',
     });
     node.port.onmessage = (e: MessageEvent<PlayerEvent>) => {
       if (e.data.type !== 'ended' || e.data.id !== this.playId || !this.playing) return;
@@ -159,7 +194,7 @@ export class Deck {
       this.offset = this.duration;
       this.onChange();
     };
-    node.connect(this.trim);
+    node.connect(this.splitter);
     this.player = node;
   }
 
@@ -214,6 +249,8 @@ export class Deck {
     this.send({ type: 'load', channels }, channels.map((c) => c.buffer));
     this.finished = false;
     this.loop = null;
+    this.stems = { state: 'none' };
+    this.setStemLevels({ ...ALL_ON });
     this.hotCues = loadHotCues(track.id);
     this.setEcho(false);
     this.updateEchoTime();
@@ -416,6 +453,43 @@ export class Deck {
     if (!this.playing || !this.quantize) return cue;
     const here = this.position;
     return cue + (here - this.beatBefore(here));
+  }
+
+  // ---- Stems ----
+
+  // False if this browser can't play stems (no audio-thread player).
+  get stemsAvailable(): boolean {
+    return this.player !== null;
+  }
+
+  // Stems for the loaded track (made by the engine), or null to drop them.
+  setStems(set: StemSet | null): void {
+    if (!this.player) return;
+    const channels = set?.channels ?? null;
+    this.send({ type: 'stems', channels }, channels ? channels.map((c) => c.buffer) : []);
+    this.stems = set ? { state: 'ready', kind: set.kind } : { state: 'none' };
+    this.setStemLevels(this.stemLevels);
+  }
+
+  // Levels 0..1 for each stem. `when`: switch at that exact context time
+  // (Auto swaps the vocals on the downbeat); otherwise smoothly, now.
+  setStemLevels(levels: Partial<StemLevels>, when?: number, glide = 0.01): void {
+    this.stemLevels = { ...this.stemLevels, ...levels };
+    const l = this.stemLevels;
+    const ready = this.stems.state === 'ready';
+    const t = when ?? this.ctx.currentTime;
+    const set = (g: GainNode, v: number) => {
+      if (when !== undefined) g.gain.cancelScheduledValues(t);
+      g.gain.setTargetAtTime(v, t, when !== undefined ? Math.min(glide, 0.005) : glide);
+    };
+    // Without stems the track plays as it is.
+    set(this.trackGain, ready ? l.other : 1);
+    STEM_NAMES.slice(0, 3).forEach((name, i) => set(this.stemGains[i], ready ? l[name] - l.other : 0));
+    this.onChange();
+  }
+
+  toggleStem(name: StemName): void {
+    this.setStemLevels({ [name]: this.stemLevels[name] > 0.5 ? 0 : 1 });
   }
 
   // One metronome click at context time `when` (higher on the "one").

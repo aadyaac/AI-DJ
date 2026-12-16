@@ -4,12 +4,14 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 import { PlanError, planWithClaude } from './server/plan.ts';
 import { planStreamWithClaude } from './server/streamPlan.ts';
 import { appleConfigured, developerToken } from './server/appleToken.ts';
+import { handleStems } from './server/stems.ts';
 
 // The app's server side, served by `npm run dev` and `npm run preview`, so
 // keys stay on this computer:
 //   POST /api/plan         plans a set from your own tracks with Claude
 //   POST /api/plan-stream  plans a set from streaming songs with Claude
 //   GET  /api/apple-token  an Apple Music developer token for MusicKit
+//   /api/stems/...         high-quality stems with Demucs (server/stems.ts)
 function planApi(): Plugin {
   const handler: Connect.NextHandleFunction = (req, res, next) => {
     const send = (status: number, body: unknown) => {
@@ -18,6 +20,7 @@ function planApi(): Plugin {
       res.setHeader('Cache-Control', 'no-store');
       res.end(JSON.stringify(body));
     };
+    if (handleStems(req, res)) return;
     if (req.url === '/api/apple-token') {
       if (!appleConfigured()) {
         return send(404, {

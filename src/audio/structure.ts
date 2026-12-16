@@ -192,6 +192,10 @@ export interface TransitionPlan {
   // Both tracks have vocals in the blend: the new track's mids (where
   // vocals sit) stay down until the swap, then the two swap sharply.
   midSwap: boolean;
+  // Both tracks have stems: the new track's vocals stay muted until the
+  // swap, then the vocals swap on the downbeat, so the blend can be as long
+  // as the tracks allow.
+  stemSwap: boolean;
   loopBar: number | null; // 'loop': the outgoing bar to repeat (mixOutBar is the bar after it)
   why: string; // the reason for the style, in a few words
 }
@@ -230,7 +234,7 @@ const QUIET = 0.3; // a bar with lead below this has no vocals to speak of
 export function planTransition(
   outgoing: Structure,
   incoming: Incoming | null,
-  options: { cut?: boolean; energyUp?: boolean } = {},
+  options: { cut?: boolean; energyUp?: boolean; stems?: boolean } = {},
 ): TransitionPlan | null {
   if (outgoing.bars < PHRASE_BARS) return null;
   const o = outgoing.phraseStart ?? 0;
@@ -251,7 +255,8 @@ export function planTransition(
       incomingStart: incoming ? phraseEntry(incoming) : 0,
       style,
       synced: !options.cut,
-      midSwap,
+      midSwap: midSwap && !options.stems,
+      stemSwap: !!options.stems && style !== 'echo' && style !== 'loop',
       loopBar: null,
       why,
       ...extra,
@@ -289,6 +294,8 @@ export function planTransition(
   }
   const mixOut = mixOutFor(bars);
   if (!incoming || vocalClash(outLead, mixOut, inLead, entry, bars) <= CLASH) return make(style, mixOut, bars, why);
+  // With stems the vocals can be swapped cleanly, however much they overlap.
+  if (options.stems) return make(style, mixOut, bars, `${why}; the vocals swap on the downbeat (stems)`);
 
   // The vocals would clash. Try a shorter blend, or mixing a phrase earlier
   // or later, before anything more drastic.

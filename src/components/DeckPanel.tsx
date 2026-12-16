@@ -5,6 +5,7 @@ import { camelotColor, keyName, parseCamelot } from '../music/camelot';
 import { formatTime, useAnimationFrame } from '../hooks';
 import { Overview } from './Waveforms';
 import { HOT_CUE_COLORS } from '../library/hotCues';
+import type { StemName } from '../audio/stems';
 
 const TEMPO_RANGE = 0.16; // ±16%
 
@@ -196,10 +197,25 @@ function loopLabel(beats: number): string {
 }
 
 // Hot cues, loop and echo: the row of pads under each deck.
+// What the four pads do, like the pad modes on a DJ controller.
+type PadMode = 'cue' | 'stems';
+const PAD_MODES: { mode: PadMode; label: string; title: string }[] = [
+  { mode: 'cue', label: 'CUE', title: 'Pads: hot cues' },
+  { mode: 'stems', label: 'STEM', title: 'Pads: stems (mute the vocals, drums, bass or melody)' },
+];
+
+const STEM_PADS: { name: StemName; label: string; color: string }[] = [
+  { name: 'vocals', label: 'VOCALS', color: '#ff5fd2' },
+  { name: 'drums', label: 'DRUMS', color: '#ffb347' },
+  { name: 'bass', label: 'BASS', color: '#5f9bff' },
+  { name: 'other', label: 'MELODY', color: '#3ee0a8' },
+];
+
 function Pads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
   const deck = engine.deck(id);
   const t = deck.track;
   const press = useRef<{ i: number; timer: number; cleared: boolean } | null>(null);
+  const [mode, setMode] = useState<PadMode>('cue');
 
   // Tap a pad to store a hot cue or jump to it; hold it (or shift-click,
   // or right-click) to clear it.
@@ -234,6 +250,16 @@ function Pads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
 
   return (
     <div className="pads">
+      <div className="pad-modes" role="tablist" aria-label={`Deck ${id} pad mode`}>
+        {PAD_MODES.map((m) => (
+          <button key={m.mode} role="tab" aria-selected={mode === m.mode} className={mode === m.mode ? 'on' : ''} onClick={() => setMode(m.mode)} title={m.title}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      {mode === 'stems' ? (
+        <StemPads engine={engine} id={id} />
+      ) : (
       <div className="hot-cues">
         {deck.hotCues.map((cue, i) => (
           <button
@@ -259,6 +285,7 @@ function Pads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
           </button>
         ))}
       </div>
+      )}
       <div className="loop-ctl">
         <button className="btn small" disabled={!t} onClick={() => engine.resizeLoop(id, 0.5)} title="Halve the loop">
           ½
@@ -283,6 +310,54 @@ function Pads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
       >
         ECHO
       </button>
+    </div>
+  );
+}
+
+// Stems mode: split the track, then mute or bring back each part.
+function StemPads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
+  const deck = engine.deck(id);
+  const t = deck.track;
+  const st = deck.stems;
+  if (st.state !== 'ready') {
+    const splitting = st.state === 'splitting';
+    return (
+      <div className="hot-cues">
+        <button
+          className="pad stem-split"
+          disabled={!t || splitting || !deck.stemsAvailable}
+          onClick={() => void engine.splitStems(id)}
+          title={
+            !deck.stemsAvailable
+              ? 'Stems need the key lock player: on a phone, open the app with npm run phone (https)'
+              : 'Split this track into vocals, drums, bass and melody. Uses Demucs if it is installed on this computer (clean stems), otherwise a quick split in the browser (a few seconds, rough).'
+          }
+        >
+          {splitting
+            ? `Splitting${st.kind === 'hq' ? ' with Demucs' : ''}… ${Math.round(st.progress * 100)}%`
+            : '✂ Split into stems'}
+          {splitting && <i className="stem-progress" style={{ width: `${st.progress * 100}%` }} />}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="hot-cues">
+      {STEM_PADS.map((p) => {
+        const on = deck.stemLevels[p.name] > 0.5;
+        return (
+          <button
+            key={p.name}
+            className={`pad stem${on ? ' set' : ' muted'}`}
+            style={on ? { background: p.color, borderColor: p.color } : { borderColor: p.color, color: p.color }}
+            onClick={() => engine.toggleStem(id, p.name)}
+            aria-pressed={on}
+            title={`${p.label.toLowerCase()}: ${on ? 'on, tap to mute' : 'muted, tap to bring back'} (${st.kind === 'hq' ? 'Demucs stems' : 'quick stems'})`}
+          >
+            {p.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

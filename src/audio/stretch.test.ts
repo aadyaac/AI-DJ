@@ -183,3 +183,25 @@ describe('Stretcher loops', () => {
     expect(s.position / SR).toBeCloseTo(1.7, 3);
   });
 });
+
+describe('Stretcher stems', () => {
+  it('plays stems in step with the track, on channels 2 and up', () => {
+    const left = sine(220, 2);
+    const s = new Stretcher([left, left]);
+    // A stem that's a copy of the track, as 16-bit numbers.
+    const stem = Int16Array.from(left, (v) => Math.round(v * 32767));
+    s.setStems([stem, stem]);
+    s.start(SR * 0.3, 1.1, true);
+    const out = [0, 1, 2, 3, 4].map(() => new Float32Array(SR));
+    for (let done = 0; done < SR; done += 128) s.render(out, Math.min(128, SR - done), done);
+    let diff = 0;
+    for (let i = 0; i < SR; i++) diff = Math.max(diff, Math.abs(out[2][i] - out[0][i]));
+    expect(diff).toBeLessThan(0.001);
+    // Channels with no stem are silent.
+    expect(out[4].every((v) => v === 0)).toBe(true);
+    // Dropping the stems silences them.
+    s.setStems(null);
+    for (let done = 0; done < 4096; done += 128) s.render(out, 128, done);
+    expect(out[2].subarray(2048, 4096).every((v) => v === 0)).toBe(true);
+  });
+});

@@ -1076,6 +1076,65 @@ select {
   -webkit-touch-callout: none;
 }
 
+.pad-modes {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+
+.pad-modes button {
+  border: none;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 0 7px;
+  height: 30px;
+  cursor: pointer;
+}
+
+.pad-modes button + button {
+  border-left: 1px solid var(--line);
+}
+
+.pad-modes button.on {
+  background: var(--panel-3);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--pink);
+}
+
+.deck-2 .pad-modes button.on {
+  box-shadow: inset 0 -2px 0 var(--blue);
+}
+
+.pad.stem-split {
+  grid-column: 1 / -1;
+  border-color: var(--violet);
+  color: var(--text);
+  position: relative;
+  overflow: hidden;
+}
+
+.stem-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--gradient);
+}
+
+.pad.stem {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+.pad.stem.muted {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
 .pad.set {
   color: #0a0a14;
   box-shadow: 0 0 10px rgba(255, 255, 255, 0.12);

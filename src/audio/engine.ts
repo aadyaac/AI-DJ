@@ -10,6 +10,7 @@ import { BEATS_PER_BAR, CUT_LEAD_BARS, barAt, barTime, planTransition, type Tran
 import { coach, mixTarget, needsCut, type ActiveTransition, type CoachView, type DeckView } from './coach';
 import type { TrackAnalysis } from '../types';
 import { applyGridEdit, type GridEdit } from './gridEdit';
+import { demucsAvailable, hasSavedStems, hqStems, quickStems } from './stemSplitter';
 
 // Jog wheel, stopped: seconds moved per tick of the wheel.
 const JOG_SECONDS = 0.01;
@@ -50,6 +51,11 @@ export class AudioEngine {
   } | null = null;
   // Echo out: the echo is switched on a beat before the cut (target bar).
   private echoArmed: number | null = null;
+  // Messages for the DJ (shown at the top of the screen).
+  onMessage: ((text: string) => void) | null = null;
+  // Split every track into stems as it loads while Auto is on, so blends
+  // can swap the vocals cleanly. Off on phones (stems take a lot of memory).
+  autoStems = !(typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches);
   // Told when the DJ fixes a track's beat grid, so the library saves it.
   onTrackEdited: ((trackId: string, analysis: TrackAnalysis) => void) | null = null;
   // Decks with the beat-grid click on, and the last beat each has clicked.
@@ -101,7 +107,52 @@ export class AudioEngine {
     await this.ctx.resume();
     const buffer = await this.ctx.decodeAudioData(await file.arrayBuffer());
     const peaks = computePeaks(buffer);
-    this.deck(deckId).load(makeLoadedTrack(trackId, title, analysis, buffer, peaks));
+    this.deck(deckId).load({ ...makeLoadedTrack(trackId, title, analysis, buffer, peaks), file });
+    if (this.autoMix && this.autoStems) void this.splitStems(deckId);
+  }
+
+  // Split the track on a deck into stems: with Demucs if this computer has
+  // it (or the track was split with it before), otherwise the quick split.
+  async splitStems(deckId: 1 | 2, quick = false): Promise<void> {
+    const d = this.deck(deckId);
+    const t = d.track;
+    if (!t || !d.stemsAvailable || d.stems.state !== 'none') return;
+    const hq = !quick && !!t.file && ((await hasSavedStems(t.id)) || (await demucsAvailable()));
+    if (d.track !== t || d.stems.state !== 'none') return;
+    d.stems = { state: 'splitting', progress: 0, kind: hq ? 'hq' : 'quick' };
+    this.emit();
+    const progress = (p: number) => {
+      if (d.track?.id !== t.id || d.stems.state !== 'splitting') return;
+      d.stems = { ...d.stems, progress: p };
+      this.emit();
+    };
+    const quickSplit = () => quickStems(t.buffer, t.analysis.lead, progress);
+    try {
+      let set;
+      if (hq) {
+        try {
+          set = await hqStems(this.ctx, t.id, t.file!, t.buffer.length, progress);
+        } catch (error) {
+          this.onMessage?.(`Demucs couldn’t split “${t.title}” (${error instanceof Error ? error.message : error}). Using quick stems.`);
+          if (d.track?.id === t.id) d.stems = { state: 'splitting', progress: 0, kind: 'quick' };
+          set = await quickSplit();
+        }
+      } else {
+        set = await quickSplit();
+      }
+      // Another track was loaded meanwhile.
+      if (d.track?.id !== t.id) return;
+      d.setStems(set);
+    } catch (error) {
+      if (d.track?.id === t.id) d.stems = { state: 'none' };
+      this.onMessage?.(`Couldn’t split “${t.title}” into stems: ${error instanceof Error ? error.message : error}`);
+    }
+    this.emit();
+  }
+
+  toggleStem(deckId: 1 | 2, name: 'vocals' | 'drums' | 'bass' | 'other'): void {
+    const d = this.deck(deckId);
+    if (d.stems.state === 'ready') d.toggleStem(name);
   }
 
   // Fix the beat grid of the track on a deck. It keeps playing; a synced
@@ -112,11 +163,11 @@ export class AudioEngine {
     if (!t) return;
     const analysis = applyGridEdit(t.analysis, edit);
     if (analysis === t.analysis) return;
-    d.updateTrack(makeLoadedTrack(t.id, t.title, analysis, t.buffer, t.peaks));
+    d.updateTrack({ ...makeLoadedTrack(t.id, t.title, analysis, t.buffer, t.peaks), file: t.file });
     if (this.metronome.has(deckId)) this.metronome.set(deckId, -Infinity);
     // The same track on the other deck gets the fix too.
     const o = this.other(deckId);
-    if (o.track?.id === t.id) o.updateTrack(makeLoadedTrack(t.id, t.title, analysis, o.track.buffer, o.track.peaks));
+    if (o.track?.id === t.id) o.updateTrack({ ...makeLoadedTrack(t.id, t.title, analysis, o.track.buffer, o.track.peaks), file: o.track.file });
     if (d.synced) this.align(deckId, true);
     else if (o.synced) this.align(o.id, true);
     this.onTrackEdited?.(t.id, analysis);
@@ -390,6 +441,7 @@ export class AudioEngine {
 
   setAutoMix(on: boolean): void {
     this.autoMix = on;
+    if (on && this.autoStems) for (const d of this.decks) if (d.track && !d.finished) void this.splitStems(d.id);
     if (!on && this.transition) this.transition.auto = false;
     // Turned on with nothing playing: start the music.
     if (on && !this.decks.some((d) => d.playing)) {
@@ -457,6 +509,7 @@ export class AudioEngine {
       camelot: d.track?.analysis.camelot ?? null,
       structure: d.finished ? null : (d.track?.structure ?? null),
       steady: d.steady,
+      stems: d.stems.state === 'ready',
     });
     const { out, inc } = this.pair();
     if (this.transition && this.auto) this.transition.elapsedBars = (t - this.auto.startTime) / this.auto.barSeconds;
@@ -470,7 +523,8 @@ export class AudioEngine {
   private planFor(out: Deck, inc: Deck): TransitionPlan | null {
     if (!out.track || !inc.track) return null;
     const cut = needsCut(out.bpm, out, { bpm: inc.track.analysis.bpm, steady: inc.steady });
-    return planTransition(out.track.structure, inc.track.structure, { cut, energyUp: this.energyUp(out, inc) });
+    const stems = out.stems.state === 'ready' && inc.stems.state === 'ready';
+    return planTransition(out.track.structure, inc.track.structure, { cut, energyUp: this.energyUp(out, inc), stems });
   }
 
   // The next track is much more energetic than the one playing.
@@ -543,7 +597,11 @@ export class AudioEngine {
       const before = this.transition;
       this.endTransitionIfStopped();
       if (!this.transition) {
-        if (before.auto) this.resetDeck(this.deck(before.from));
+        if (before.auto) {
+          this.resetDeck(this.deck(before.from));
+          // Stopped before the swap: the new track's vocals come back.
+          this.deck(before.to).setStemLevels({ vocals: 1 });
+        }
         this.auto = null;
         this.emit();
         return;
@@ -643,8 +701,10 @@ export class AudioEngine {
         // Bass down until the swap, so two basslines never play at once.
         inc.setEq('low', -1);
         if (plan.midSwap) inc.setEq('mid', -1);
-        else if (plan.style !== 'long') inc.setEq('mid', -0.6);
+        else if (plan.style !== 'long' && !plan.stemSwap) inc.setEq('mid', -0.6);
     }
+    // With stems: the new track's vocals wait for the swap.
+    if (plan.stemSwap) inc.setStemLevels({ vocals: 0 });
     this.play(inc.id, playAt, false);
     this.echoArmed = null;
     if (!this.transition) return;
@@ -682,7 +742,7 @@ export class AudioEngine {
     } else if (style === 'short' || style === 'loop') {
       // Short ones ease in and out (an S-curve).
       this.applyCrossfader(tr.startX + (inSide - tr.startX) * (p * p * (3 - 2 * p)), false);
-      if (!a.plan.midSwap) {
+      if (!a.plan.midSwap && !a.plan.stemSwap) {
         // The new track's mids (vocals, melody) come up over the first half,
         // and the old one's go down over the second.
         inc.setEq('mid', -0.6 * Math.max(0, 1 - p * 2), true);
@@ -705,6 +765,10 @@ export class AudioEngine {
       if (a.plan.midSwap) {
         out.setEq('mid', -1, true, when);
         inc.setEq('mid', 0, true, when);
+      }
+      if (a.plan.stemSwap) {
+        out.setStemLevels({ vocals: 0 }, when);
+        inc.setStemLevels({ vocals: 1 }, when);
       }
       if (style === 'build') {
         // The drop: everything to the new track at once.
@@ -739,6 +803,7 @@ export class AudioEngine {
     d.setEq('mid', 0);
     d.setFilter(0);
     if (d.echoOn) d.setEcho(false);
+    d.setStemLevels({ vocals: 1, drums: 1, bass: 1, other: 1 });
   }
 
   subscribe = (listener: () => void): (() => void) => {

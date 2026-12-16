@@ -16,6 +16,7 @@ import { useEngine } from './hooks';
 import { deleteTrack, loadAudio, loadTracks, saveAudio, saveTrack } from './library/store';
 import { ANALYSIS_VERSION, type Track } from './types';
 import { keepGridEdits } from './audio/gridEdit';
+import { forgetStems } from './audio/stemSplitter';
 import { matchWord, rankNext, scoreNext } from './music/picker';
 import { nextStep, type SetPlan } from './music/setPlan';
 import { adaptPlan, loadSavedPlan, makePlan, savePlan } from './library/planner';
@@ -119,8 +120,10 @@ export default function App() {
   // A beat grid fixed on a deck is saved with the track.
   useEffect(() => {
     engine.onTrackEdited = (id, analysis) => update(id, { analysis });
+    engine.onMessage = setMessage;
     return () => {
       engine.onTrackEdited = null;
+      engine.onMessage = null;
     };
   }, [engine, update]);
 
@@ -213,7 +216,7 @@ export default function App() {
         return;
       }
       setTracks((prev) => prev.filter((t) => t.id !== id));
-      await deleteTrack(id);
+      await Promise.all([deleteTrack(id), forgetStems(id)]);
     },
     [engine],
   );
