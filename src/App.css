@@ -2276,12 +2276,25 @@ tr.suggested td {
   .pads {
     gap: 4px;
   }
+  .pad-modes {
+    flex-basis: 100%;
+  }
+  .pad-modes button {
+    flex: 1;
+    height: 30px;
+  }
   .hot-cues {
     flex-basis: 100%;
+    min-width: 0;
     gap: 4px;
+  }
+  /* Named pads (stems, effects, sampler) two by two, so the names fit. */
+  .hot-cues:has(.pad.stem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .pad {
     height: 34px;
+    min-width: 0;
   }
   .loop-ctl {
     flex: 1;

@@ -77,6 +77,17 @@ export class Deck {
   loopBeats = 4; // size the LOOP button sets
   hotCues: (number | null)[] = loadHotCues('');
   echoOn = false;
+  reverbOn = false;
+  flangerOn = false;
+  gateOn = false;
+  // Beat-synced effects: the gate chops on every 1/8 note (the engine
+  // schedules it); the flanger sweeps once every two bars.
+  readonly gate: GainNode;
+  private readonly fxOut: GainNode; // the deck after its effects, before the fader
+  private readonly reverbSend: GainNode;
+  private readonly flangerWet: GainNode;
+  private readonly flangerDry: GainNode;
+  private readonly flangerLfo: OscillatorNode;
   cueOn = false; // 🎧: in the headphones
   private readonly cueSend: GainNode;
   // Stems: none, being split (progress 0..1), or playing alongside the track.
@@ -137,23 +148,56 @@ export class Deck {
     const echoReturn = ctx.createGain();
     echoReturn.gain.value = 0.7;
 
+    // trim → EQ → filter → gate (and flanger) → fader → crossfader → out
+    this.gate = ctx.createGain();
+    this.fxOut = ctx.createGain();
     this.trim
       .connect(this.low)
       .connect(this.mid)
       .connect(this.high)
       .connect(this.filter)
+      .connect(this.gate)
+      .connect((this.flangerDry = ctx.createGain()))
+      .connect(this.fxOut)
       .connect(this.fader)
       .connect(this.xfade)
       .connect(output);
     this.fader.connect(this.meter);
-    // Headphone cue: after the EQ and filter, before the channel fader, so
-    // you can hear the deck with its fader down.
+
+    // Flanger: the deck plus a copy delayed by 1-6 ms, the delay sweeping
+    // slowly, so the two comb-filter each other (the "jet plane" sweep).
+    const flangerDelay = ctx.createDelay(0.02);
+    flangerDelay.delayTime.value = 0.0035;
+    this.flangerLfo = ctx.createOscillator();
+    this.flangerLfo.frequency.value = 0.25;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.0025;
+    this.flangerLfo.connect(depth).connect(flangerDelay.delayTime);
+    this.flangerLfo.start();
+    const flangerFeedback = ctx.createGain();
+    flangerFeedback.gain.value = 0.55;
+    this.flangerWet = ctx.createGain();
+    this.flangerWet.gain.value = 0;
+    this.gate.connect(flangerDelay).connect(this.flangerWet).connect(this.fxOut);
+    flangerDelay.connect(flangerFeedback).connect(flangerDelay);
+
+    // Headphone cue: after the EQ, filter and effects, before the channel
+    // fader, so you can hear the deck with its fader down.
     this.cueSend = ctx.createGain();
     this.cueSend.gain.value = 0;
-    this.filter.connect(this.cueSend);
+    this.fxOut.connect(this.cueSend);
     if (cueBus) this.cueSend.connect(cueBus);
-    this.filter.connect(this.echoSend).connect(this.echoDelay).connect(tone).connect(feedback).connect(this.echoDelay);
+    // Echo and reverb are sends before the fader: they ring on after the
+    // deck is faded out.
+    this.fxOut.connect(this.echoSend).connect(this.echoDelay).connect(tone).connect(feedback).connect(this.echoDelay);
     tone.connect(echoReturn).connect(output);
+    this.reverbSend = ctx.createGain();
+    this.reverbSend.gain.value = 0;
+    const reverb = ctx.createConvolver();
+    reverb.buffer = reverbImpulse(ctx, 2.8);
+    const reverbReturn = ctx.createGain();
+    reverbReturn.gain.value = 0.55;
+    this.fxOut.connect(this.reverbSend).connect(reverb).connect(reverbReturn).connect(output);
     this.setVolume(this.volume);
 
     this.splitter = ctx.createChannelSplitter(PLAYER_CHANNELS);
@@ -252,6 +296,7 @@ export class Deck {
     this.stems = { state: 'none' };
     this.setStemLevels({ ...ALL_ON });
     this.hotCues = loadHotCues(track.id);
+    this.effectsOff();
     this.setEcho(false);
     this.updateEchoTime();
     // Cue at the start of the first full phrase, which is where DJs start a
@@ -521,11 +566,46 @@ export class Deck {
     this.onChange();
   }
 
-  // Repeats once a beat, at the tempo playing.
+  // Repeats once a beat, at the tempo playing; the flanger sweeps once
+  // every two bars.
   private updateEchoTime(): void {
     if (!this.track) return;
     const beat = this.track.grid.period / this.rate;
     this.echoDelay.delayTime.setTargetAtTime(Math.min(3.9, beat), this.ctx.currentTime, 0.05);
+    this.flangerLfo.frequency.setTargetAtTime(1 / (beat * 8), this.ctx.currentTime, 0.05);
+  }
+
+  setReverb(on: boolean): void {
+    this.reverbOn = on;
+    this.reverbSend.gain.setTargetAtTime(on ? 0.8 : 0, this.ctx.currentTime, 0.02);
+    this.onChange();
+  }
+
+  setFlanger(on: boolean): void {
+    this.flangerOn = on;
+    // Dry and delayed copies about equally loud (the deepest sweep), and
+    // the two together no louder than the deck alone.
+    this.flangerWet.gain.setTargetAtTime(on ? 0.45 : 0, this.ctx.currentTime, 0.02);
+    this.flangerDry.gain.setTargetAtTime(on ? 0.6 : 1, this.ctx.currentTime, 0.02);
+    this.onChange();
+  }
+
+  // The engine opens and closes the gate in time with the beat.
+  setGate(on: boolean): void {
+    this.gateOn = on;
+    if (!on) {
+      this.gate.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.gate.gain.setTargetAtTime(1, this.ctx.currentTime, 0.005);
+    }
+    this.onChange();
+  }
+
+  // Effects off (a new track, or Auto handing over).
+  effectsOff(): void {
+    if (this.echoOn) this.setEcho(false);
+    if (this.reverbOn) this.setReverb(false);
+    if (this.flangerOn) this.setFlanger(false);
+    if (this.gateOn) this.setGate(false);
   }
 
   setFilter(value: number, quiet = false, when?: number): void {
@@ -630,4 +710,26 @@ export function makeLoadedTrack(
   const grid = analysis.grid ?? beatGrid(analysis.bpm, analysis.beats);
   const downbeat = analysis.downbeat ?? analysis.beats.find((b) => b >= 0) ?? grid.anchor;
   return { id, title, analysis, buffer, peaks, grid, structure: analyzeStructure(peaks, grid, downbeat, analysis.lead) };
+}
+
+// A room for the reverb: two seconds or so of decaying noise, a little
+// different left and right so it sounds wide.
+function reverbImpulse(ctx: BaseAudioContext, seconds: number): AudioBuffer {
+  const length = Math.round(ctx.sampleRate * seconds);
+  const b = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    let seed = c ? 0x9e3779b9 : 0x7f4a7c15;
+    for (let i = 0; i < length; i++) {
+      // A small fixed random generator, so every load sounds the same.
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      const noise = ((seed >>> 0) / 0xffffffff) * 2 - 1;
+      const t = i / ctx.sampleRate;
+      // Quick build-up, then an exponential tail.
+      d[i] = noise * Math.min(1, t / 0.01) * Math.exp(-t * 2.6);
+    }
+  }
+  return b;
 }

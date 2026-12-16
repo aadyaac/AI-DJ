@@ -5,6 +5,7 @@
 
 import type { AudioEngine } from '../audio/engine';
 import { download } from '../audio/recorder';
+import { SAMPLES } from '../audio/sampler';
 import {
   actionFor,
   bind,
@@ -217,7 +218,22 @@ export class Controllers {
           e.resizeLoop(id, 2);
           break;
         case 'echo':
-          e.toggleEcho(id);
+        case 'reverb':
+        case 'flanger':
+        case 'gate':
+          e.toggleFx(id, name);
+          break;
+        case 'stemVocals':
+          e.toggleStem(id, 'vocals');
+          break;
+        case 'stemDrums':
+          e.toggleStem(id, 'drums');
+          break;
+        case 'stemBass':
+          e.toggleStem(id, 'bass');
+          break;
+        case 'stemMelody':
+          e.toggleStem(id, 'other');
           break;
         case 'pfl':
           e.toggleCue(id);
@@ -227,7 +243,8 @@ export class Controllers {
       }
       return;
     }
-    if (name === 'auto') e.setAutoMix(!e.autoMix);
+    if (name.startsWith('sample')) e.triggerSample(SAMPLES[Number(name.slice(6)) - 1].id);
+    else if (name === 'auto') e.setAutoMix(!e.autoMix);
     else if (name === 'record') {
       if (e.recorder.recording) void e.stopRecording();
       else e.startRecording();

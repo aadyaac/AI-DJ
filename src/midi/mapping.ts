@@ -15,6 +15,13 @@ export type DeckTarget =
   | 'loopHalf'
   | 'loopDouble'
   | 'echo'
+  | 'reverb'
+  | 'flanger'
+  | 'gate'
+  | 'stemVocals'
+  | 'stemDrums'
+  | 'stemBass'
+  | 'stemMelody'
   | 'pfl'
   | 'tempo'
   | 'jog'
@@ -25,7 +32,18 @@ export type DeckTarget =
   | 'filter'
   | 'volume';
 
-export type GlobalTarget = 'crossfader' | 'master' | 'cueMix' | 'phones' | 'auto' | 'record' | 'clip';
+export type GlobalTarget =
+  | 'crossfader'
+  | 'master'
+  | 'cueMix'
+  | 'phones'
+  | 'auto'
+  | 'record'
+  | 'clip'
+  | 'sample1'
+  | 'sample2'
+  | 'sample3'
+  | 'sample4';
 
 export type TargetId = `${1 | 2}.${DeckTarget}` | GlobalTarget;
 
@@ -44,6 +62,13 @@ const DECK_TARGETS: { id: DeckTarget; label: string; kind: Kind }[] = [
   { id: 'loopHalf', label: 'Loop ½', kind: 'button' },
   { id: 'loopDouble', label: 'Loop ×2', kind: 'button' },
   { id: 'echo', label: 'Echo', kind: 'button' },
+  { id: 'reverb', label: 'Reverb', kind: 'button' },
+  { id: 'flanger', label: 'Flanger', kind: 'button' },
+  { id: 'gate', label: 'Gate', kind: 'button' },
+  { id: 'stemVocals', label: 'Stem: vocals on/off', kind: 'button' },
+  { id: 'stemDrums', label: 'Stem: drums on/off', kind: 'button' },
+  { id: 'stemBass', label: 'Stem: bass on/off', kind: 'button' },
+  { id: 'stemMelody', label: 'Stem: melody on/off', kind: 'button' },
   { id: 'pfl', label: 'Headphones 🎧', kind: 'button' },
   { id: 'jog', label: 'Jog wheel', kind: 'jog' },
   { id: 'tempo', label: 'Tempo fader', kind: 'absolute' },
@@ -63,6 +88,10 @@ const GLOBAL_TARGETS: { id: GlobalTarget; label: string; kind: Kind }[] = [
   { id: 'auto', label: 'Auto on/off', kind: 'button' },
   { id: 'record', label: 'Record on/off', kind: 'button' },
   { id: 'clip', label: 'Save a clip', kind: 'button' },
+  { id: 'sample1', label: 'Sampler: horn', kind: 'button' },
+  { id: 'sample2', label: 'Sampler: siren', kind: 'button' },
+  { id: 'sample3', label: 'Sampler: riser', kind: 'button' },
+  { id: 'sample4', label: 'Sampler: zap', kind: 'button' },
 ];
 
 export interface TargetInfo {

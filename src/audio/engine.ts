@@ -10,6 +10,7 @@ import { BEATS_PER_BAR, CUT_LEAD_BARS, barAt, barTime, planTransition, type Tran
 import { coach, mixTarget, needsCut, type ActiveTransition, type CoachView, type DeckView } from './coach';
 import type { TrackAnalysis } from '../types';
 import { applyGridEdit, type GridEdit } from './gridEdit';
+import { Sampler, type SampleId } from './sampler';
 import { demucsAvailable, hasSavedStems, hqStems, quickStems } from './stemSplitter';
 
 // Jog wheel, stopped: seconds moved per tick of the wheel.
@@ -20,6 +21,7 @@ export class AudioEngine {
   readonly master: GainNode;
   readonly recorder: MixRecorder;
   readonly headphones: Headphones;
+  readonly sampler: Sampler;
   private bends = new Map<1 | 2, { base: number; timer: number }>();
   readonly decks: [Deck, Deck];
   crossfader = 0; // -1 = all deck 1, +1 = all deck 2
@@ -78,6 +80,7 @@ export class AudioEngine {
     this.headphones = new Headphones(this.ctx, limiter, () => this.emit());
     this.recorder = new MixRecorder(this.ctx, limiter, () => this.emit());
     this.master.gain.value = this.masterVolume;
+    this.sampler = new Sampler(this.ctx, this.master, () => this.emit());
     const changed = () => this.emit();
     const cue = this.headphones.cueBus;
     this.decks = [new Deck(1, this.ctx, this.master, changed, cue), new Deck(2, this.ctx, this.master, changed, cue)];
@@ -404,6 +407,61 @@ export class AudioEngine {
     d.setEcho(!d.echoOn);
   }
 
+  // Sampler pad: timed sounds follow the track playing.
+  triggerSample(id: SampleId): void {
+    void this.ctx.resume();
+    const d = this.deck(this.leader);
+    const t = d.track;
+    if (t && d.playing) {
+      const now = this.ctx.currentTime;
+      const pos = d.positionAt(now);
+      const s = t.structure;
+      const nextBar = now + (barTime(s, Math.ceil(barAt(s, pos) - 0.02)) - pos) / d.rate;
+      this.sampler.trigger(id, t.grid.period / d.rate, nextBar);
+    } else {
+      this.sampler.trigger(id);
+    }
+  }
+
+  // FX pads: echo, reverb, flanger, gate.
+  toggleFx(deckId: 1 | 2, fx: 'echo' | 'reverb' | 'flanger' | 'gate'): void {
+    const d = this.deck(deckId);
+    if (fx === 'echo') d.setEcho(!d.echoOn);
+    else if (fx === 'reverb') d.setReverb(!d.reverbOn);
+    else if (fx === 'flanger') d.setFlanger(!d.flangerOn);
+    else {
+      this.gates.set(deckId, -Infinity);
+      d.setGate(!d.gateOn);
+    }
+  }
+
+  // The gate: open for the first half of every 1/8 note, nearly shut for
+  // the second, on the deck's beat grid. Scheduled a little ahead, like the
+  // metronome.
+  private readonly gates = new Map<1 | 2, number>();
+  private chops(): void {
+    const now = this.ctx.currentTime;
+    for (const d of this.decks) {
+      const t = d.track;
+      if (!d.gateOn || !t || !d.playing) continue;
+      const step = t.grid.period / 2;
+      const pos = d.positionAt(now);
+      const last = this.gates.get(d.id) ?? -Infinity;
+      let done = Math.floor((pos - t.grid.anchor) / step) < last - 1 ? -Infinity : last;
+      for (let k = Math.floor((pos - t.grid.anchor) / step); ; k++) {
+        const at = now + (t.grid.anchor + k * step - pos) / d.rate;
+        if (at > now + 0.12) break;
+        if (k <= done) continue;
+        const g = d.gate.gain;
+        const open = Math.max(now, at);
+        g.setTargetAtTime(1, open, 0.002);
+        g.setTargetAtTime(0.08, open + step / d.rate / 2, 0.004);
+        done = k;
+      }
+      this.gates.set(d.id, done);
+    }
+  }
+
   setMasterVolume(value: number): void {
     this.masterVolume = value;
     this.master.gain.setTargetAtTime(value, this.ctx.currentTime, 0.01);
@@ -569,6 +627,7 @@ export class AudioEngine {
 
   private tick(): void {
     if (this.metronome.size) this.clicks();
+    if (this.decks.some((d) => d.gateOn)) this.chops();
     if (this.held.size) return;
     const leader = this.deck(this.leader);
     const other = this.other(this.leader);
@@ -802,7 +861,7 @@ export class AudioEngine {
     d.setEq('low', 0);
     d.setEq('mid', 0);
     d.setFilter(0);
-    if (d.echoOn) d.setEcho(false);
+    d.effectsOff();
     d.setStemLevels({ vocals: 1, drums: 1, bass: 1, other: 1 });
   }
 

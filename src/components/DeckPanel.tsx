@@ -6,6 +6,7 @@ import { formatTime, useAnimationFrame } from '../hooks';
 import { Overview } from './Waveforms';
 import { HOT_CUE_COLORS } from '../library/hotCues';
 import type { StemName } from '../audio/stems';
+import { SAMPLES } from '../audio/sampler';
 
 const TEMPO_RANGE = 0.16; // ±16%
 
@@ -198,10 +199,19 @@ function loopLabel(beats: number): string {
 
 // Hot cues, loop and echo: the row of pads under each deck.
 // What the four pads do, like the pad modes on a DJ controller.
-type PadMode = 'cue' | 'stems';
+type PadMode = 'cue' | 'stems' | 'fx' | 'sampler';
 const PAD_MODES: { mode: PadMode; label: string; title: string }[] = [
   { mode: 'cue', label: 'CUE', title: 'Pads: hot cues' },
   { mode: 'stems', label: 'STEM', title: 'Pads: stems (mute the vocals, drums, bass or melody)' },
+  { mode: 'fx', label: 'FX', title: 'Pads: effects (echo, reverb, flanger, gate), in time with the beat' },
+  { mode: 'sampler', label: 'SMP', title: 'Pads: sampler (air horn, siren, riser, zap) over the mix' },
+];
+
+const FX_PADS: { fx: 'echo' | 'reverb' | 'flanger' | 'gate'; label: string; color: string; title: string }[] = [
+  { fx: 'echo', label: 'ECHO', color: '#5f9bff', title: 'Echo: repeats once a beat, and rings on after you fade the deck out' },
+  { fx: 'reverb', label: 'REVERB', color: '#b388ff', title: 'Reverb: a big room, ringing on after you fade the deck out' },
+  { fx: 'flanger', label: 'FLANGER', color: '#3ee0a8', title: 'Flanger: a jet-plane sweep, once every two bars' },
+  { fx: 'gate', label: 'GATE', color: '#ffb347', title: 'Gate: chops the sound on every 1/8 note' },
 ];
 
 const STEM_PADS: { name: StemName; label: string; color: string }[] = [
@@ -259,6 +269,50 @@ function Pads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
       </div>
       {mode === 'stems' ? (
         <StemPads engine={engine} id={id} />
+      ) : mode === 'fx' ? (
+        <div className="hot-cues">
+          {FX_PADS.map((p) => {
+            const on = p.fx === 'echo' ? deck.echoOn : p.fx === 'reverb' ? deck.reverbOn : p.fx === 'flanger' ? deck.flangerOn : deck.gateOn;
+            return (
+              <button
+                key={p.fx}
+                className={`pad stem${on ? ' set' : ''}`}
+                style={on ? { background: p.color, borderColor: p.color } : { borderColor: p.color, color: p.color }}
+                disabled={!t}
+                aria-pressed={on}
+                onClick={() => engine.toggleFx(id, p.fx)}
+                title={p.title}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : mode === 'sampler' ? (
+        <div className="hot-cues">
+          {SAMPLES.map((p) => {
+            const on = engine.sampler.isPlaying(p.id);
+            return (
+              <button
+                key={p.id}
+                className={`pad stem${on ? ' set' : ''}`}
+                style={on ? { background: p.color, borderColor: p.color } : { borderColor: p.color, color: p.color }}
+                onPointerDown={(e) => {
+                  if (e.button === 0) engine.triggerSample(p.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    engine.triggerSample(p.id);
+                  }
+                }}
+                title={`${p.label}: tap to play over the mix, tap again to stop`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
       ) : (
       <div className="hot-cues">
         {deck.hotCues.map((cue, i) => (
@@ -302,14 +356,6 @@ function Pads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
           ×2
         </button>
       </div>
-      <button
-        className={`btn echo${deck.echoOn ? ' on' : ''}`}
-        disabled={!t}
-        onClick={() => engine.toggleEcho(id)}
-        title="Echo: a beat-timed echo that rings on after you fade the deck out"
-      >
-        ECHO
-      </button>
     </div>
   );
 }
