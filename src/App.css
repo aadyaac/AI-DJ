@@ -1529,7 +1529,8 @@ tr.rate-poor {
     padding: 6px 8px;
   }
   .topbar {
-    min-height: 0;
+    /* Never squashed: on short screens the waveforms and library give way. */
+    min-height: 36px;
   }
   .coach {
     min-height: 50px;
@@ -1574,6 +1575,14 @@ tr.rate-poor {
   }
   .mixer {
     gap: 6px;
+  }
+}
+
+/* Laptop windows (about 800 px tall or less): smaller waveforms and a
+   shorter library, so everything fits without the top bar being cut off. */
+@media (min-width: 861px) and (max-height: 820px) {
+  .app {
+    grid-template-rows: auto 92px auto auto minmax(150px, 1fr);
   }
 }
 
