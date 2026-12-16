@@ -24,6 +24,9 @@ import { SetPlanner } from './components/SetPlanner';
 import { StreamPlanner } from './components/StreamPlanner';
 import { loadStream, saveStream, type StreamState } from './stream/planner';
 import { finishSignIn } from './stream/spotify';
+import { deleteCrate, dropTrack, loadCrates, makeCrate, renameCrate, saveCrates, toggleInCrate, type Crate } from './library/crates';
+import { loadSets, recordPlay, saveSets, type PlayedSet } from './library/sets';
+import { HistoryView } from './components/HistoryView';
 
 // A track chosen to play next, with the reason shown to the DJ.
 interface Choice {
@@ -65,7 +68,7 @@ export default function App() {
   const [plan, setPlanState] = useState<SetPlan | null>(() => loadSavedPlan());
   const [planning, setPlanning] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
-  const [view, setView] = useState<'collection' | 'plan' | 'stream'>('collection');
+  const [view, setView] = useState<'collection' | 'plan' | 'stream' | 'history'>('collection');
   // Phones show one part at a time, picked with the tabs at the bottom.
   const [phoneTab, setPhoneTab] = useState<'decks' | 'mixer' | 'library'>('decks');
   useKeepAwake(engine);
@@ -88,6 +91,26 @@ export default function App() {
       },
     );
   }, []);
+  // Crates, and the one shown in the collection.
+  const [crates, setCratesState] = useState<Crate[]>(() => loadCrates());
+  const setCrates = (next: Crate[] | ((prev: Crate[]) => Crate[])) =>
+    setCratesState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next;
+      saveCrates(value);
+      return value;
+    });
+  const [crateId, setCrateId] = useState<string | null>(() => localStorage.getItem('ai-dj-crate'));
+  const [crateOnly, setCrateOnly] = useState(() => localStorage.getItem('ai-dj-crate-only') !== '0');
+  useEffect(() => {
+    if (crateId) localStorage.setItem('ai-dj-crate', crateId);
+    else localStorage.removeItem('ai-dj-crate');
+    localStorage.setItem('ai-dj-crate-only', crateOnly ? '1' : '0');
+  }, [crateId, crateOnly]);
+  const crate = crates.find((c) => c.id === crateId) ?? null;
+
+  // Set history: every track that starts playing is added to the current set.
+  const [sets, setSets] = useState<PlayedSet[]>(() => loadSets());
+  const recorded = useRef(0);
   const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
   const autoLoading = useRef(false);
   // Bumped when an automatic load finishes, so the screen (and the Auto
@@ -216,6 +239,7 @@ export default function App() {
         return;
       }
       setTracks((prev) => prev.filter((t) => t.id !== id));
+      setCrates((prev) => dropTrack(prev, id));
       await Promise.all([deleteTrack(id), forgetStems(id)]);
     },
     [engine],
@@ -250,7 +274,12 @@ export default function App() {
   const { out, inc } = engine.pair();
   const incFree = engine.needsTrack(inc);
   const freeDeck = out.track && !inc.playing && incFree ? inc : null;
-  const ready = tracks.filter((t) => t.status === 'ready' && t.analysis);
+  const allReady = tracks.filter((t) => t.status === 'ready' && t.analysis);
+  // With a crate picked (and "Auto picks from this crate" on), the picks and
+  // plans come from the crate, until every track in it has played.
+  const crateReady = crate && crateOnly ? allReady.filter((t) => crate.trackIds.includes(t.id)) : null;
+  const ready =
+    crateReady && crateReady.some((t) => !engine.history.some((h) => h.id === t.id)) ? crateReady : allReady;
   const played = new Set(engine.history.map((h) => h.id));
   const titleOf = (id: string) => tracks.find((t) => t.id === id)?.title ?? '';
 
@@ -379,7 +408,7 @@ export default function App() {
       const playedIds = engine.history.map((h) => h.id);
       const playedSet = new Set(playedIds);
       const asTrack = (id: string) => {
-        const t = ready.find((r) => r.id === id);
+        const t = allReady.find((r) => r.id === id);
         return t ? { id: t.id, title: t.title, analysis: t.analysis! } : null;
       };
       const nowPlaying = out.playing && out.track ? asTrack(out.track.id) : null;
@@ -390,7 +419,7 @@ export default function App() {
         secondsLeft: out.track ? (out.duration - out.position) / out.rate : 0,
         minutesLeft: plan.minutes !== null ? plan.minutes - (started ? (Date.now() - started) / 60000 : 0) : null,
         available: ready.filter((t) => !playedSet.has(t.id)).map((t) => ({ id: t.id, title: t.title, analysis: t.analysis! })),
-        energyOf: (id) => ready.find((t) => t.id === id)?.analysis?.energy ?? 5,
+        energyOf: (id) => allReady.find((t) => t.id === id)?.analysis?.energy ?? 5,
         titleOf,
       });
       setPlanState(next);
@@ -446,6 +475,27 @@ export default function App() {
           }
         : null;
 
+  // Add the tracks that started since the last render to the set history.
+  useEffect(() => {
+    if (engine.history.length <= recorded.current) return;
+    let next = sets;
+    for (const h of engine.history.slice(recorded.current)) {
+      const t = tracks.find((x) => x.id === h.id);
+      const a = t?.analysis;
+      next = recordPlay(next, {
+        trackId: h.id,
+        title: t?.title ?? 'Unknown track',
+        at: h.at,
+        bpm: a?.bpm ?? 0,
+        camelot: a?.camelot ?? h.camelot,
+        duration: a?.duration ?? 0,
+      });
+    }
+    recorded.current = engine.history.length;
+    setSets(next);
+    saveSets(next);
+  });
+
   return (
     <div
       className={`app phone-${phoneTab}${dragging ? ' dragging' : ''}`}
@@ -486,7 +536,35 @@ export default function App() {
         <DeckPanel engine={engine} id={2} loading={loading[1]} />
       </main>
 
-      {view === 'stream' ? (
+      {view === 'history' ? (
+        <HistoryView
+          sets={sets}
+          blends={engine.blends}
+          prefs={engine.blendPrefs}
+          knownIds={new Set(tracks.map((t) => t.id))}
+          onBack={() => setView('collection')}
+          onDelete={(id) => {
+            const next = sets.filter((x) => x.id !== id);
+            setSets(next);
+            saveSets(next);
+          }}
+          onSaveAsCrate={(s) => {
+            const known = new Set(tracks.map((t) => t.id));
+            const ids = s.tracks.map((t) => t.trackId).filter((id) => known.has(id));
+            const date = new Date(s.startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+            const made = makeCrate(crates, `Set ${date}`, ids);
+            setCrates(made.crates);
+            setCrateId(made.crate.id);
+            setView('collection');
+            setMessage(`Saved ${ids.length} track${ids.length === 1 ? '' : 's'} as the crate “${made.crate.name}”.`);
+          }}
+          onResetRatings={() => {
+            engine.resetBlendRatings();
+            setMessage('Blend ratings reset. Auto is back to its default blends.');
+          }}
+          onMessage={setMessage}
+        />
+      ) : view === 'stream' ? (
         <StreamPlanner state={stream} onChange={setStream} onBack={() => setView('collection')} initialNote={streamNote} />
       ) : view === 'plan' ? (
         <SetPlanner
@@ -523,6 +601,23 @@ export default function App() {
           onAddFiles={() => fileInput.current?.click()}
           onDemo={() => void addDemo()}
           demoLoading={demoLoading}
+          onHistory={() => setView('history')}
+          crates={crates}
+          crateId={crate?.id ?? null}
+          onPickCrate={setCrateId}
+          onNewCrate={(name, trackId) => {
+            const made = makeCrate(crates, name, trackId ? [trackId] : []);
+            setCrates(made.crates);
+            if (!trackId) setCrateId(made.crate.id);
+          }}
+          onToggleCrate={(cid, tid) => setCrates((prev) => toggleInCrate(prev, cid, tid))}
+          onRenameCrate={(cid, name) => setCrates((prev) => renameCrate(prev, cid, name))}
+          onDeleteCrate={(cid) => {
+            setCrates((prev) => deleteCrate(prev, cid));
+            setCrateId(null);
+          }}
+          crateOnly={crateOnly}
+          onCrateOnly={setCrateOnly}
         />
       )}
 
@@ -546,7 +641,7 @@ export default function App() {
             [
               ['decks', 'Decks'],
               ['mixer', 'Mixer'],
-              ['library', view === 'plan' ? 'Set plan' : view === 'stream' ? 'Planner' : 'Library'],
+              ['library', view === 'plan' ? 'Set plan' : view === 'stream' ? 'Planner' : view === 'history' ? 'History' : 'Library'],
             ] as const
           ).map(([tab, label]) => (
             <button

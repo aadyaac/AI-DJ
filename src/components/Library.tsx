@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Crate } from '../library/crates';
 import { camelotColor, keyName, mixAdvice, parseCamelot, type MixAdvice } from '../music/camelot';
 import type { Track, TrackAnalysis } from '../types';
 
@@ -31,11 +32,100 @@ export interface LibraryProps {
   onAddFiles: () => void;
   onDemo: () => void; // add the demo tracks
   demoLoading: string | null;
+  onHistory: () => void; // open set history
+  // Crates
+  crates: Crate[];
+  crateId: string | null; // the crate shown, null = everything
+  onPickCrate: (id: string | null) => void;
+  onNewCrate: (name: string, trackId?: string) => void;
+  onToggleCrate: (crateId: string, trackId: string) => void;
+  onRenameCrate: (crateId: string, name: string) => void;
+  onDeleteCrate: (crateId: string) => void;
+  crateOnly: boolean; // Auto and the suggestions pick only from the crate
+  onCrateOnly: (on: boolean) => void;
 }
 
-export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onStream, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles, onDemo, demoLoading }: LibraryProps) {
+// The crates a track is in, as checkboxes, plus "New crate…".
+function CrateMenu({ track, crates, anchor, onToggle, onNew, onClose }: {
+  track: Track;
+  crates: Crate[];
+  anchor: DOMRect;
+  onToggle: (crateId: string) => void;
+  onNew: (name: string) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [name, setName] = useState('');
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [onClose]);
+  // Fixed, so the table's scrolling doesn't clip it; opens upwards near the bottom.
+  const below = anchor.bottom + 260 < window.innerHeight;
+  const style = {
+    right: Math.max(8, window.innerWidth - anchor.right),
+    ...(below ? { top: anchor.bottom + 4 } : { bottom: window.innerHeight - anchor.top + 4 }),
+  };
+  return (
+    <div className="crate-menu" ref={ref} style={style} role="dialog" aria-label={`Crates for ${track.title}`}>
+      <strong>Add to crate</strong>
+      {crates.map((c) => (
+        <label key={c.id}>
+          <input type="checkbox" checked={c.trackIds.includes(track.id)} onChange={() => onToggle(c.id)} />
+          {c.name}
+        </label>
+      ))}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          onNew(name);
+          setName('');
+        }}
+      >
+        <input placeholder="New crate…" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+        <button className="btn small" disabled={!name.trim()}>
+          Add
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export function Library(props: LibraryProps) {
+  const { tracks: allTracks, reference, suggestedId, planLabel, onPlan, onStream, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles, onDemo, demoLoading, crates, crateId } = props;
   const [sort, setSort] = useState<SortKey>('added');
   const [query, setQuery] = useState('');
+  const [menu, setMenu] = useState<{ trackId: string; anchor: DOMRect } | null>(null);
+  const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
+  const [crateName, setCrateName] = useState('');
+  const crate = crates.find((c) => c.id === crateId) ?? null;
+  const tracks = useMemo(() => {
+    if (!crate) return allTracks;
+    const inCrate = new Set(crate.trackIds);
+    return allTracks.filter((t) => inCrate.has(t.id));
+  }, [allTracks, crate]);
+  const crateCount = (c: Crate) => {
+    const ids = new Set(allTracks.map((t) => t.id));
+    return c.trackIds.filter((id) => ids.has(id)).length;
+  };
+  const submitName = () => {
+    const name = crateName.trim();
+    if (name) {
+      if (naming === 'rename' && crate) props.onRenameCrate(crate.id, name);
+      else props.onNewCrate(name);
+    }
+    setNaming(null);
+    setCrateName('');
+  };
 
   const advice = (t: Track): MixAdvice | null => {
     if (!reference || !t.analysis) return null;
@@ -82,7 +172,7 @@ export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onS
   );
 
   return (
-    <section className="library">
+    <section className="library collection">
       <div className="library-bar">
         <strong>Collection</strong>
         <span className="library-hint">
@@ -97,9 +187,81 @@ export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onS
         <button className="btn small stream-btn" onClick={onStream} title="Plan a set from Spotify or Apple Music">
           ♫ Spotify / Apple Music
         </button>
+        <button className="btn small" onClick={props.onHistory} title="Sets you've played, with tracklists">
+          ⏱ History
+        </button>
         <button className="btn add" onClick={onAddFiles}>
           + Add tracks
         </button>
+      </div>
+      <div className="crate-bar" role="tablist" aria-label="Crates">
+        <button role="tab" aria-selected={!crate} className={`chip${!crate ? ' on' : ''}`} onClick={() => props.onPickCrate(null)}>
+          All <span className="count">{allTracks.length}</span>
+        </button>
+        {crates.map((c) => (
+          <button
+            key={c.id}
+            role="tab"
+            aria-selected={c.id === crateId}
+            className={`chip${c.id === crateId ? ' on' : ''}`}
+            onClick={() => props.onPickCrate(c.id)}
+          >
+            {c.name} <span className="count">{crateCount(c)}</span>
+          </button>
+        ))}
+        {naming ? (
+          <form
+            className="crate-name"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitName();
+            }}
+          >
+            <input
+              autoFocus
+              placeholder="Crate name"
+              value={crateName}
+              maxLength={40}
+              onChange={(e) => setCrateName(e.target.value)}
+              onBlur={submitName}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setCrateName('');
+                  setNaming(null);
+                }
+              }}
+            />
+          </form>
+        ) : (
+          <button className="chip new-crate" onClick={() => setNaming('new')}>
+            + New crate
+          </button>
+        )}
+        {crate && !naming && (
+          <span className="crate-tools">
+            <label className="crate-only" title="Auto, the Next pick and the set planner use only tracks from this crate">
+              <input type="checkbox" checked={props.crateOnly} onChange={(e) => props.onCrateOnly(e.target.checked)} />
+              Auto picks from this crate
+            </label>
+            <button
+              className="btn small"
+              onClick={() => {
+                setCrateName(crate.name);
+                setNaming('rename');
+              }}
+            >
+              Rename
+            </button>
+            <button
+              className="btn small"
+              onClick={() => {
+                if (confirm(`Delete the crate "${crate.name}"? The tracks stay in your collection.`)) props.onDeleteCrate(crate.id);
+              }}
+            >
+              Delete
+            </button>
+          </span>
+        )}
       </div>
       <div className="table-wrap">
         <table>
@@ -173,7 +335,18 @@ export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onS
                     {t.id === suggestedId && <span className="next-badge">★ Next</span>}
                     {adv && onDeck < 0 ? RATING[adv.rating].label : onDeck >= 0 ? `On deck ${onDeck + 1}` : ''}
                   </td>
-                  <td>
+                  <td className="col-actions">
+                    <button
+                      className={`crate-btn${crates.some((c) => c.trackIds.includes(t.id)) ? ' in' : ''}`}
+                      aria-label={`Crates for ${t.title}`}
+                      title="Add to a crate"
+                      onClick={(e) => {
+                        const anchor = e.currentTarget.getBoundingClientRect();
+                        setMenu((m) => (m?.trackId === t.id ? null : { trackId: t.id, anchor }));
+                      }}
+                    >
+                      ▤
+                    </button>
                     <button className="remove" aria-label={`Remove ${t.title}`} onClick={() => onRemove(t.id)}>
                       ✕
                     </button>
@@ -183,7 +356,13 @@ export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onS
             })}
           </tbody>
         </table>
-        {tracks.length === 0 && (
+        {crate && tracks.length === 0 && allTracks.length > 0 && (
+          <div className="empty crate-empty">
+            <strong>“{crate.name}” is empty</strong>
+            <span>Press ▤ next to a track in All to put it in this crate.</span>
+          </div>
+        )}
+        {allTracks.length === 0 && (
           <div className="empty">
             <button className="empty-add" onClick={onAddFiles}>
               <strong>Drop songs anywhere, or click to add them</strong>
@@ -196,6 +375,20 @@ export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onS
           </div>
         )}
       </div>
+      {menu &&
+        (() => {
+          const t = allTracks.find((x) => x.id === menu.trackId);
+          return t ? (
+            <CrateMenu
+              track={t}
+              crates={crates}
+              anchor={menu.anchor}
+              onToggle={(cid) => props.onToggleCrate(cid, t.id)}
+              onNew={(name) => props.onNewCrate(name, t.id)}
+              onClose={() => setMenu(null)}
+            />
+          ) : null;
+        })()}
     </section>
   );
 }

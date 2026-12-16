@@ -101,7 +101,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Quantize (Q):** cue points, hot cues and loops snap to the beat.
 - **Hot cues:** four pads per deck. Tap an empty pad to store the spot, tap it again to jump there (on the beat, so a playing deck stays in time). Hold it, shift-click or right-click to clear it. They're saved per track and show as numbered flags on the waveforms.
 - **Loops:** LOOP repeats 4 beats from the current beat (shown in green on the waveforms); ½ and ×2 change the size from ¼ to 32 beats, also while it loops.
-- **Echo:** a beat-timed echo that keeps ringing after you fade the deck out, for quick exits.
+- **Pads:** the row of four pads under each deck has four modes: **CUE** (hot cues), **STEM** (stems), **FX** (effects) and **SMP** (sampler), all described below.
 - **Key lock (KEY):** changing a deck's tempo keeps its pitch, like "master tempo" on a CDJ, so a track sped up 5% to match the other doesn't sound higher. It's on by default. Turn it off for the vinyl sound, where speeding up raises the pitch.
 
 ### Record your mix
@@ -117,6 +117,29 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Mixxx mappings:** [Mixxx](https://mixxx.org), the free DJ app, has mapping files for hundreds of controllers. **Import Mixxx mapping** takes the controls that are mapped directly in one (`.midi.xml`). Many controllers do some controls in Mixxx scripts, which can't be imported: map those with Learn.
 - Mappings are saved in the browser for each controller, and it reconnects by itself next time.
 
+### Beat grid editor
+- **Fix a track's grid** when the analysis got it wrong: click the BPM on a deck (it says **BPM · GRID**) to open the editor.
+- **Tempo:** nudge it by 0.05 BPM, type the exact number, halve or double it, or **TAP** along with the beat and use the tapped tempo.
+- **Grid:** shift every beat earlier or later (by 10 ms or 2 ms) until the lines sit on the kicks. **CLICK** plays a metronome on the grid (a higher click on the "1") so you can hear whether it's right.
+- **The "1":** **1 is here** puts the first beat of the bar where the deck is now, or move it a beat at a time. **Reset** goes back to the analysis.
+- **Saved per track:** an edited BPM is underlined, and the edit is kept when the track is analysed again. Sync, loops, quantize, the section markers and Auto all use the edited grid at once.
+
+### Stems
+- **Split a track into vocals, drums, bass and melody:** switch the pads to **STEM** and press **✂ Split into stems**. Each pad then mutes or brings back that part, for acapellas, instrumentals or a drums-only intro.
+- **Quick split** runs in your browser (a 3-minute song takes about 8 seconds on a laptop). It separates the parts by how sustained, how low and how central in the stereo field they are, so it's rough: good enough to take the vocals down in a blend, not a clean acapella.
+- **High-quality split with [Demucs](https://github.com/facebookresearch/demucs)**, a free AI model for separating songs, if it's installed on the computer that runs the app (see the setup below). It takes longer (often a minute or more per song on a laptop), and the result is saved so each song is only split once.
+- **Auto uses stems:** with AUTO on, tracks are split as they load (on computers). When both tracks have vocals in a blend, the incoming track's vocals stay muted until the downbeat where the vocals swap, so two singers never overlap, even in long blends.
+
+### Effects and sampler
+- **FX pads:** **ECHO** (a beat-timed echo that keeps ringing after you fade the deck out), **REVERB** (rings on after you stop the deck), **FLANGER** (a sweep over 8 beats) and **GATE** (chops the sound in eighth notes, in time with the track). Tap a pad to turn its effect on or off.
+- **SMP pads:** an air horn, a siren, a riser and a laser zap, made by the app (no samples to download). The riser and siren stop on a second tap, and the riser lands on the next bar.
+- **Controllers:** all the FX, stem and sampler pads can be mapped with Learn.
+
+### Rate Auto's blends
+- **👍 / 👎** shows in the coach banner after each blend Auto does. On 👎, say what was wrong: *Vocals clashed*, *Beats were off*, *Too long*, *Too short* or *Too abrupt*. If you're recording, **Save a clip of it** saves that moment.
+- **Auto learns from the ratings:** kinds of transition you keep rating down (build-ups, loop-outs, long blends…) are used only when nothing else fits, *Too long* and *Too short* make blends shorter or longer, and *Vocals clashed* makes it stricter about two vocals overlapping. Recent ratings count more than old ones, and one bad rating doesn't rule anything out.
+- **What Auto has learned** is listed under **History**, with a button to reset the ratings.
+
 ### Library
 - **Add songs** by dragging them in or choosing files (MP3, WAV, M4A/AAC, FLAC, OGG).
 - **Automatic analysis** of every track, in a background thread so the page stays responsive:
@@ -126,6 +149,8 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Mix suggestions:** every track is labelled by how well it would mix after the track on the master deck: *Great mix* (compatible key and tempo), *Key match* or *Tempo match*. Clashing tracks are dimmed. Sort by Match to see the best next tracks first.
 - **Load** a track with the 1 or 2 button, or double-click it. A playing deck can't be loaded over by accident.
 - **Saved library:** tracks and their analysis stay in your browser between visits.
+- **Crates:** your own folders of tracks (*Warm-up*, *Peak time*…). **+ New crate** makes one, ▤ on a track puts it in crates, and the chips above the table switch between them. With a crate picked and **Auto picks from this crate** on, the next-track picks, Auto and the set planner use only that crate, until everything in it has played.
+- **Set history:** every set you play is saved under **⏱ History**, with the time each track started (a break of over 30 minutes starts a new set) and which of Auto's blends you liked. **Copy tracklist** or **Download .txt** for a SoundCloud or Mixcloud description, or **Save as crate** to play it again.
 
 ### On your phone
 - **Phone layout:** tabs at the bottom for **Decks**, **Mixer** and **Library** (or the set plan), with the crossfader always in reach above them.
@@ -153,6 +178,10 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Controllers:** `src/midi/mapping.ts` reads MIDI messages, learns and stores mappings, decodes jog wheels and imports Mixxx files (with tests); `src/midi/controller.ts` connects it to Web MIDI and the decks.
 - **Song structure:** `src/audio/structure.ts` rates every bar's intensity (loudness plus bass), averages it per 8-bar phrase, labels the quiet and loud parts, and plans the transition: when to start, how many bars to blend (8 to 32, as long as the outro and the next intro allow) and when to swap the bass. `src/audio/coach.ts` turns that into the coach's instructions. Both have tests.
 - **Beat-matching:** `src/audio/beats.ts` fits a steady beat grid to the detected beats, then works out the playback rate and the position nudge that put one deck's beats on the other's (with tests).
+- **Stems:** `src/audio/stems.ts` does the quick split with harmonic/percussive separation (median filtering on a short-time Fourier transform), then splits the harmonic part by pitch (bass below about 200 Hz) and by stereo position and voice range (vocals). It runs in a Web Worker. The deck plays the track and its stems together from one 8-channel player and mixes them back up, so with every stem on you hear the original exactly. `server/stems.ts` runs Demucs for the high-quality split. Both have tests.
+- **Effects:** each deck's chain is trim, EQ, filter, gate, flanger, then the fader, with echo and reverb sends after the effects so they keep ringing when the fader goes down. The gate and flanger follow the deck's beat grid. The sampler sounds (`src/audio/sampler.ts`) are synthesized.
+- **Learning from ratings:** `src/library/blendRatings.ts` weighs each rating by how recent it is and turns them into preferences that `src/audio/structure.ts` follows when it plans a transition (with tests).
+- **Crates and history:** `src/library/crates.ts` and `src/library/sets.ts`, kept in the browser's local storage (with tests).
 - **Waveform colors:** each 10 ms of audio is colored by its zero-crossing rate, a cheap measure of how bright the sound is.
 
 | Path | What it does |
@@ -164,6 +193,8 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 | `src/music/setPlan.ts` | Set plans: the offline planner and following a plan (with tests) |
 | `server/plan.ts` | Asks Claude to plan a set (runs on the dev server, served at `/api/plan` by `vite.config.ts`) |
 | `src/library/store.ts` | Saving tracks in the browser |
+| `src/library/` | Also crates, set history and blend ratings |
+| `server/stems.ts` | Runs Demucs for high-quality stems (served at `/api/stems`) |
 | `src/components/` | Decks, mixer, knobs, waveforms, coach banner and library table |
 | `scripts/make_test_tracks.py` | Generates test songs with a known tempo, key and layout (intro, drop, break, drop, outro) |
 
@@ -236,6 +267,16 @@ Then restart `npm run dev`. Each plan is one request to Claude Opus 5.5 and cost
 
 Apps in Spotify's development mode only work for accounts you add under **User Management** in the dashboard, and Spotify may require the app owner to have Premium.
 
+### Setting up Demucs for high-quality stems (optional)
+
+The quick stems work without this. For much cleaner stems, install Demucs on the computer that runs the app (it needs Python 3):
+
+```bash
+pip3 install demucs
+```
+
+Then restart `npm run dev`. The first split downloads the model (about 80 MB). The split runs on the app's own server, so it also works when you DJ from your phone. If Demucs is installed in a different Python, start the app with `DEMUCS_PYTHON=/path/to/python3`.
+
 ### Setting up Apple Music (optional)
 
 Signing in to Apple Music from a web app needs a MusicKit key from a paid [Apple Developer](https://developer.apple.com) account (Certificates, Identifiers & Profiles › Keys › MusicKit). Download the key file, then start the app with:
@@ -262,6 +303,8 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 - **Vocal detection is a guess too.** Strong lead synths count as vocals, and very quiet vocals under loud drums can be missed.
 - **Controllers:** the controller's lights don't follow the app yet, there are no SHIFT layers, and jog wheels nudge and move through the track but don’t scratch.
 - **Headphones on a separate output** play a few hundredths of a second behind the speakers (the browser buffers a second output). The split and DJ controller setups have no delay.
+- **Quick stems are rough:** reverb and wide synths can end up with the vocals, and a vocal panned to one side ends up with the melody. Use Demucs for clean stems. On the online demo only quick stems are available.
+- **Crates, history and ratings are kept in this browser only.** They aren't shared between your computer and your phone.
 - **Recording long WAV mixes on a phone** can run out of memory, which is why phones record the compressed format by default.
 
 ## Roadmap
@@ -277,6 +320,11 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 9. ~~Hot cues, loops and echo; record the mix; DJ controller support~~
 10. ~~Online demo with demo tracks~~
 11. ~~Headphone cueing~~
+12. ~~Beat grid editor~~
+13. ~~Stems (in the browser, or Demucs)~~
+14. ~~FX pads and sampler~~
+15. ~~Rate Auto's blends, and Auto learns from them~~
+16. ~~Crates and set history~~
 
 **Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode plans sets from those libraries, and the songs play in Spotify or Apple Music.
 

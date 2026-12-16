@@ -2572,3 +2572,263 @@ tr.suggested td {
     background: var(--gradient);
   }
 }
+
+/* ---------- Crates ---------- */
+
+.library.collection {
+  grid-template-rows: auto auto 1fr;
+}
+
+.crate-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.crate-bar .chip {
+  white-space: nowrap;
+  flex: none;
+}
+
+.crate-bar .chip.on {
+  background: var(--gradient);
+  color: #0a0a12;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.crate-bar .count {
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+
+.crate-bar .new-crate {
+  border-style: dashed;
+}
+
+.crate-name input {
+  background: var(--panel-2);
+  border: 1px solid var(--violet);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  width: 150px;
+}
+
+.crate-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+
+.crate-only {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.crate-only input {
+  accent-color: var(--violet);
+}
+
+.col-actions {
+  text-align: right;
+}
+
+.crate-btn {
+  border: none;
+  background: none;
+  border-radius: 8px;
+  -webkit-tap-highlight-color: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 6px;
+}
+
+.crate-btn:hover {
+  color: var(--text);
+}
+
+.crate-btn.in {
+  color: var(--violet);
+}
+
+.crate-menu {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 6px;
+  min-width: 200px;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--violet);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.crate-menu > strong {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.crate-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.crate-menu input[type='checkbox'] {
+  accent-color: var(--pink);
+  width: 16px;
+  height: 16px;
+}
+
+.crate-menu form {
+  display: flex;
+  gap: 6px;
+}
+
+.crate-menu form input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.crate-empty {
+  padding: 30px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.crate-empty strong {
+  color: var(--text);
+}
+
+/* ---------- Set history ---------- */
+
+.learned {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: linear-gradient(120deg, rgba(255, 95, 210, 0.08), rgba(95, 155, 255, 0.08));
+}
+
+.learned ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.set-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.set-card.open {
+  border-color: var(--violet);
+}
+
+.set-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.set-date {
+  font-weight: 700;
+  flex: 1;
+}
+
+.set-arrow {
+  color: var(--muted);
+}
+
+.set-card table td {
+  border-bottom-color: rgba(255, 255, 255, 0.05);
+}
+
+.set-time {
+  color: var(--muted);
+  width: 64px;
+}
+
+.set-card tr.gone .name {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.set-rating {
+  width: 32px;
+  text-align: center;
+}
+
+.set-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+
+.btn.danger:not(:disabled):hover {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+@media (max-width: 600px) {
+  .crate-bar {
+    padding: 6px 8px;
+  }
+  .crate-bar .chip {
+    padding: 6px 12px;
+  }
+  .crate-bar {
+    flex-wrap: wrap;
+  }
+  .crate-tools {
+    margin-left: 0;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+  .library button.crate-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .set-actions .btn {
+    min-height: 40px;
+  }
+  .set-card .col-title .name {
+    white-space: normal;
+  }
+}
