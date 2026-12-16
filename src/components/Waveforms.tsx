@@ -277,7 +277,8 @@ export function Overview({ engine, deck, accent }: { engine: AudioEngine; deck: 
     const { width, height } = c.getBoundingClientRect();
     ctx.clearRect(0, 0, width, height);
     const t = deck.track;
-    if (!t) return;
+    // Nothing to draw without a track, or while hidden (another phone tab).
+    if (!t || width < 1 || height < 1) return;
     if (!image.current || image.current.trackId !== t.id || image.current.width !== width) renderStatic(width, height);
     ctx.drawImage(image.current!.bitmap, 0, 0, width, height);
     const x = (time: number) => (time / deck.duration) * width;

@@ -121,10 +121,13 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
             Q
           </button>
           <button
-            className={`btn small${deck.keyLock ? ' on' : ''}`}
+            className={`btn small${deck.keyLock && deck.keyLockAvailable ? ' on' : ''}`}
             onClick={() => deck.setKeyLock(!deck.keyLock)}
+            disabled={!deck.keyLockAvailable}
             title={
-              deck.keyLock
+              !deck.keyLockAvailable
+                ? 'Key lock needs a secure page: on a phone, open the app with npm run phone (https)'
+                : deck.keyLock
                 ? 'Key lock on: changing the tempo keeps the pitch'
                 : 'Key lock off: speeding up raises the pitch, like a record'
             }
@@ -146,7 +149,11 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
             aria-label={`Deck ${id} tempo`}
             style={{ accentColor: accent }}
           />
-          <span>±16%</span>
+          <span className="tempo-range">±16%</span>
+          <span className="tempo-pitch">
+            {pitch >= 0 ? '+' : ''}
+            {pitch.toFixed(1)}%
+          </span>
         </div>
       </div>
     </section>

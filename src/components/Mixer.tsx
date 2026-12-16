@@ -64,6 +64,27 @@ function Meters({ engine }: { engine: AudioEngine }) {
   return <canvas ref={canvas} className="meters" width={24} height={150} />;
 }
 
+// The crossfader. On phones it also sits in the bar at the bottom of the
+// screen, so it's always in reach whichever tab is open.
+export function Crossfader({ engine }: { engine: AudioEngine }) {
+  return (
+    <div className="crossfader">
+      <span>1</span>
+      <input
+        type="range"
+        min={-1}
+        max={1}
+        step={0.01}
+        value={engine.crossfader}
+        onChange={(e) => engine.setCrossfader(Number(e.target.value))}
+        onDoubleClick={() => engine.setCrossfader(0)}
+        aria-label="Crossfader"
+      />
+      <span>2</span>
+    </div>
+  );
+}
+
 export function Mixer({ engine }: { engine: AudioEngine }) {
   return (
     <section className="mixer">
@@ -72,20 +93,7 @@ export function Mixer({ engine }: { engine: AudioEngine }) {
         <Meters engine={engine} />
         <Channel deck={engine.decks[1]} color="var(--blue)" />
       </div>
-      <div className="crossfader">
-        <span>1</span>
-        <input
-          type="range"
-          min={-1}
-          max={1}
-          step={0.01}
-          value={engine.crossfader}
-          onChange={(e) => engine.setCrossfader(Number(e.target.value))}
-          onDoubleClick={() => engine.setCrossfader(0)}
-          aria-label="Crossfader"
-        />
-        <span>2</span>
-      </div>
+      <Crossfader engine={engine} />
     </section>
   );
 }

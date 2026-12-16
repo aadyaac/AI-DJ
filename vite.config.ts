@@ -1,5 +1,6 @@
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import { PlanError, planWithClaude } from './server/plan.ts';
 import { planStreamWithClaude } from './server/streamPlan.ts';
 import { appleConfigured, developerToken } from './server/appleToken.ts';
@@ -55,11 +56,18 @@ function planApi(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), planApi()],
-  // 127.0.0.1 rather than "localhost": Spotify only signs in to loopback IP
-  // addresses. (`npm run dev -- --host` still opens it up to your phone.)
-  server: { host: '127.0.0.1', port: 5173 },
-  preview: { host: '127.0.0.1' },
-  worker: { format: 'es' },
+export default defineConfig(({ mode }) => {
+  // `npm run phone`: open to other devices on your Wi-Fi, over HTTPS. Phone
+  // browsers only allow the audio-thread player (key lock), the screen wake
+  // lock and Spotify sign-in on secure (https) pages. The certificate is
+  // self-made, so the phone warns about it once.
+  const phone = mode === 'phone';
+  return {
+    plugins: [react(), planApi(), ...(phone ? [basicSsl({ name: 'ai-dj' })] : [])],
+    // 127.0.0.1 rather than "localhost": Spotify only signs in to loopback IP
+    // addresses.
+    server: { host: phone ? '0.0.0.0' : '127.0.0.1', port: 5173 },
+    preview: { host: '127.0.0.1' },
+    worker: { format: 'es' },
+  };
 });

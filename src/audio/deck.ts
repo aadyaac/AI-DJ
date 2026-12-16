@@ -56,6 +56,9 @@ export class Deck {
   volume = 0.8; // channel fader 0..1
 
   private player: AudioWorkletNode | null = null; // created once the worklet has loaded
+  // Fallback when the browser won't run the worklet (a phone on a plain
+  // http:// address): the browser's own player, without key lock.
+  private fallback: AudioBufferSourceNode | null = null;
   private playId = 0;
   private startedAt = 0; // context time when playback (re)started
   private offset = 0; // track position at startedAt
@@ -96,6 +99,11 @@ export class Deck {
       .connect(output);
     this.fader.connect(this.meter);
     this.setVolume(this.volume);
+  }
+
+  // False if this browser can't run the key lock player.
+  get keyLockAvailable(): boolean {
+    return this.player !== null;
   }
 
   // Called by the engine once the player worklet has loaded.
@@ -226,6 +234,7 @@ export class Deck {
       this.offset = this.positionAt(at);
       this.startedAt = at;
       this.send({ type: 'rate', at, rate });
+      this.fallback?.playbackRate.setValueAtTime(rate, at);
     }
     this.rate = rate;
     this.onChange();
@@ -288,11 +297,43 @@ export class Deck {
     const at = this.ctx.currentTime + LEAD;
     this.startedAt = at;
     this.playId++;
-    this.send({ type: 'play', at, position: this.offset, rate: this.rate, keyLock: this.keyLock, id: this.playId });
+    if (this.player) {
+      this.send({ type: 'play', at, position: this.offset, rate: this.rate, keyLock: this.keyLock, id: this.playId });
+      return;
+    }
+    this.stopFallback(at);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.track.buffer;
+    src.playbackRate.value = this.rate;
+    src.connect(this.trim);
+    const id = this.playId;
+    src.onended = () => {
+      if (this.fallback !== src || this.playId !== id || !this.playing) return;
+      this.fallback = null;
+      this.playing = false;
+      this.offset = this.duration;
+      this.onChange();
+    };
+    src.start(at, Math.max(0, this.offset));
+    this.fallback = src;
   }
 
   private stopSource(): void {
-    this.send({ type: 'stop', at: this.ctx.currentTime + LEAD });
+    const at = this.ctx.currentTime + LEAD;
+    this.send({ type: 'stop', at });
+    this.stopFallback(at);
+  }
+
+  private stopFallback(at: number): void {
+    const src = this.fallback;
+    if (!src) return;
+    this.fallback = null;
+    src.onended = null;
+    try {
+      src.stop(at);
+    } catch {
+      // already stopped
+    }
   }
 }
 

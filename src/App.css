@@ -1433,5 +1433,341 @@ tr.suggested td {
 }
 
 .stream .planner-head {
+  display: flex;
+  align-items: center;
   gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+/* ---------- Phones ---------- */
+
+/* Only on phones: the bottom bar (crossfader and tabs) and the pitch read-out
+   that stands in for the platter. */
+.phone-dock,
+.tempo-pitch {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  html,
+  body {
+    /* No rubber-band bounce or pull-to-refresh while dragging the decks. */
+    overscroll-behavior: none;
+  }
+  .app {
+    height: auto;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 6px calc(118px + env(safe-area-inset-bottom));
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+  .topbar {
+    min-height: 32px;
+  }
+  .topbar .knob span {
+    display: none;
+  }
+  .logo {
+    font-size: 20px;
+  }
+  .scrolling-waveforms {
+    height: 88px;
+    flex: none;
+  }
+
+  /* Coach: what to do now, plus the next track in one line. */
+  .coach {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 10px;
+    min-height: 0;
+  }
+  .coach-text strong {
+    font-size: 15px;
+  }
+  .coach-text span {
+    font-size: 12px;
+  }
+  .coach-tips {
+    display: none;
+  }
+  .coach-next {
+    order: 3;
+    max-width: none;
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    padding: 6px 0 0;
+  }
+  .coach-next .reason {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .btn.auto {
+    padding: 8px 12px;
+  }
+
+  /* One part at a time. */
+  .app.phone-decks .mixer,
+  .app.phone-decks .library,
+  .app.phone-mixer .deck,
+  .app.phone-mixer .library,
+  .app.phone-library .decks,
+  .app.phone-library .coach {
+    display: none;
+  }
+  /* Decks side by side, like a controller, so both are always in view. */
+  .decks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .app.phone-mixer .decks {
+    grid-template-columns: 1fr;
+  }
+  .deck {
+    padding: 8px;
+    gap: 6px;
+    min-width: 0;
+  }
+  .deck-head {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+  .deck-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .deck-title {
+    flex: 1 1 calc(100% - 30px);
+  }
+  .deck-title strong {
+    font-size: 13px;
+  }
+  .deck-meta {
+    font-size: 0; /* key badge only; the key's name doesn't fit */
+  }
+  .deck-bpm {
+    flex-basis: 100%;
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-top: -18px; /* beside the key badge */
+  }
+  .deck-bpm strong {
+    font-size: 18px;
+  }
+  .deck-times {
+    font-size: 11px;
+  }
+  .beat-dots {
+    gap: 3px;
+  }
+  .overview {
+    height: 34px;
+  }
+  .platter {
+    display: none;
+  }
+  .deck-body {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .transport {
+    grid-auto-flow: column;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .btn.cue,
+  .btn.play {
+    width: 100%;
+    height: 48px;
+    border-radius: 24px;
+  }
+  .deck-side {
+    grid-auto-flow: column;
+    grid-template-columns: 1.4fr 1fr 1fr;
+    gap: 4px;
+  }
+  .deck-side .btn.small,
+  .deck-side .btn.sync {
+    min-height: 40px;
+    width: 100%;
+    padding: 0;
+    font-size: 12px;
+  }
+  .master-tag {
+    display: none;
+  }
+  .tempo {
+    grid-column: 1 / -1;
+    grid-template-columns: 1fr auto;
+    grid-auto-flow: row;
+    align-items: center;
+  }
+  .tempo input {
+    height: 32px;
+  }
+  .tempo-range {
+    display: none;
+  }
+  .tempo-pitch {
+    display: block;
+    min-width: 44px;
+    text-align: right;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Mixer tab: both channels side by side, with bigger knobs to grab. */
+  .mixer {
+    padding: 12px 8px;
+  }
+  .mixer > .crossfader {
+    display: none; /* it's in the bottom bar */
+  }
+  .mixer-channels {
+    justify-content: space-evenly;
+  }
+  .channel {
+    grid-template-columns: auto auto auto;
+    grid-template-rows: repeat(3, auto);
+    align-items: center;
+    gap: 10px 12px;
+  }
+  .channel .knob svg {
+    width: 48px;
+    height: 48px;
+  }
+  .channel .filter-knob {
+    grid-column: auto;
+  }
+  /* Faders next to the meters in the middle, knobs on the outside. */
+  .channel .fader {
+    grid-column: 3;
+    grid-row: 1 / -1;
+    height: 200px;
+    width: 36px;
+  }
+  .mixer-channels .channel:last-child .fader {
+    grid-column: 1;
+  }
+  .meters {
+    height: 200px;
+    align-self: center;
+  }
+
+  /* Library tab: fills the screen, with the columns that matter. */
+  .library {
+    height: auto;
+    min-height: calc(100dvh - 190px);
+  }
+  .library-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .search {
+    flex: 1 1 100%;
+    width: auto;
+    order: 5;
+    min-height: 40px;
+  }
+  .library th:nth-child(5),
+  .library td:nth-child(5),
+  .library th:nth-child(6),
+  .library td:nth-child(6) {
+    display: none; /* energy and time */
+  }
+  .library td,
+  .library th {
+    padding: 6px 4px;
+  }
+  .library .col-load {
+    padding-left: 8px;
+  }
+  .library .match {
+    white-space: normal;
+    font-size: 12px;
+  }
+  .library .col-title .name {
+    white-space: normal;
+  }
+  .library button.load {
+    width: 38px;
+    height: 38px;
+    font-size: 15px;
+  }
+  .library button.remove {
+    width: 32px;
+    height: 32px;
+  }
+  .library .btn {
+    min-height: 40px;
+  }
+
+  /* Set planner and Planner mode */
+  .planner-body {
+    padding: 10px 8px;
+  }
+  .presets {
+    flex-basis: 100%;
+  }
+  .chip {
+    min-height: 34px;
+    padding: 4px 12px;
+    text-align: left;
+  }
+  .plan-controls select,
+  .plan-form textarea {
+    min-height: 40px;
+  }
+  .plan-form textarea {
+    min-height: 72px;
+  }
+
+  /* Bottom bar: crossfader always in reach, and the tabs. */
+  .phone-dock {
+    display: grid;
+    gap: 6px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 5;
+    padding: 8px 10px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(13, 13, 22, 0.94);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line);
+  }
+  .phone-dock .crossfader input {
+    height: 36px;
+  }
+  .phone-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .phone-tabs button {
+    min-height: 44px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .phone-tabs button.on {
+    color: var(--text);
+    border-color: transparent;
+    background: var(--gradient);
+  }
 }

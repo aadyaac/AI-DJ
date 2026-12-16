@@ -50,9 +50,13 @@ export class AudioEngine {
     this.master.gain.value = this.masterVolume;
     const changed = () => this.emit();
     this.decks = [new Deck(1, this.ctx, this.master, changed), new Deck(2, this.ctx, this.master, changed)];
-    this.ready = this.ctx.audioWorklet.addModule(playerUrl).then(() => {
-      for (const d of this.decks) d.attachPlayer();
-    });
+    // Without the worklet (browsers only allow it on secure pages: https, or
+    // this computer) the decks fall back to plain playback without key lock.
+    this.ready = (this.ctx.audioWorklet ? this.ctx.audioWorklet.addModule(playerUrl) : Promise.reject(new Error('no worklet')))
+      .then(() => {
+        for (const d of this.decks) d.attachPlayer();
+      })
+      .catch((error) => console.warn('Key lock unavailable, playing without it:', error));
     this.applyCrossfader(0);
     // Checks transitions and runs Auto mode. 25 ms is well under a beat.
     setInterval(() => this.tick(), 25);

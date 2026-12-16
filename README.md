@@ -2,7 +2,7 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 6 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you. Planner mode plans sets from Spotify and Apple Music playlists. Key lock keeps every track in its own key when the tempo changes.**
+**Status: step 7 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you. Planner mode plans sets from Spotify and Apple Music playlists. Key lock keeps every track in its own key when the tempo changes. It works on phones too.**
 
 ## What works now
 
@@ -96,7 +96,16 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Mix suggestions:** every track is labelled by how well it would mix after the track on the master deck: *Great mix* (compatible key and tempo), *Key match* or *Tempo match*. Clashing tracks are dimmed. Sort by Match to see the best next tracks first.
 - **Load** a track with the 1 or 2 button, or double-click it. A playing deck can't be loaded over by accident.
 - **Saved library:** tracks and their analysis stay in your browser between visits.
-- **Works on phones:** the layout stacks vertically on small screens (a proper phone layout is planned).
+
+### On your phone
+- **Phone layout:** tabs at the bottom for **Decks**, **Mixer** and **Library** (or the set plan), with the crossfader always in reach above them.
+  - **Decks:** both decks side by side, like a controller, so they fit on one screen with the waveforms and the coach. Each has CUE, play, SYNC, Q, KEY and a tempo slider with the tempo change shown next to it.
+  - **Mixer:** both channels side by side with big knobs, faders and level meters.
+  - **Library:** big Load buttons, and the columns that fit (tempo, key, match).
+- **Made for touch:** every button is at least 32 px, knobs turn by dragging up and down, and the page doesn't bounce or reload while you drag.
+- **Screen stays on** while music plays.
+- **iPhone silent switch:** the app asks to play like a music app, so the silent switch doesn't mute it (Safari 16.4 and later).
+- **Add to Home Screen** to open it full screen with its own icon, like an app.
 
 ## How it works
 
@@ -133,7 +142,26 @@ npm install
 npm run dev
 ```
 
-Open the address it prints (http://127.0.0.1:5173). Headphones or speakers recommended. To try it on your phone, run `npm run dev -- --host` and open the "Network" address on a phone connected to the same Wi-Fi.
+Open the address it prints (http://127.0.0.1:5173). Headphones or speakers recommended.
+
+### On your phone
+
+Your computer runs the app and your phone opens it over Wi-Fi:
+
+```bash
+npm run phone
+```
+
+1. Connect the phone to the same Wi-Fi as the computer.
+2. Open the **Network** address it prints, starting with `https://`, on the phone.
+3. The phone warns that the connection isn't private. That's because the app makes its own certificate; it is still encrypted. Continue anyway: on iPhone tap **Show Details**, then **visit this website**; on Android tap **Advanced**, then **Proceed**.
+4. To open it like an app, **Add to Home Screen** (iPhone: the Share button; Android: the ⋮ menu).
+
+Why https: phones only allow key lock, keeping the screen on and Spotify sign-in on secure pages. On a plain `http://` address the app still plays, but without key lock (the KEY button is greyed out).
+
+Songs are stored per browser, so add them again on the phone (from Files, or Downloads on Android).
+
+**Only use `npm run phone` on Wi-Fi you trust** (home, not a café): anyone on the same network can open the app, including the set planner, which uses your Claude account. Stop it with Ctrl+C when you're done.
 
 Run the tests:
 ```bash
@@ -165,6 +193,7 @@ Then restart `npm run dev`. Each plan is one request to Claude Opus 5.5 and cost
 
 1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), create an app, and tick **Web API**.
 2. Add the redirect URI `http://127.0.0.1:5173/`. Spotify doesn't accept `localhost`, so open the app at http://127.0.0.1:5173 from now on.
+   - For your phone (`npm run phone`), also add the https Network address it prints, such as `https://192.168.1.20:5173/`. Planner mode shows the exact address to add. If your computer's address on the Wi-Fi changes, add the new one.
 3. Copy the app's **Client ID** into Planner mode and click **Connect Spotify**. The Client ID isn't a secret, and sign-in uses PKCE, so there's no client secret to keep anywhere.
 
 Apps in Spotify's development mode only work for accounts you add under **User Management** in the dashboard, and Spotify may require the app owner to have Premium.
@@ -201,7 +230,7 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 4. ~~AI set planning: describe the vibe and Claude plans the set, then adapts it mid-set ("the crowd wants more energy")~~
 5. ~~Planner mode: plan sets from Spotify or Apple Music playlists and save them back~~
 6. ~~Key lock: tempo changes without pitch changes~~
-7. Next: phone app polish.
+7. ~~Phone app: touch layout, screen stays on, Add to Home Screen~~
 
 **Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode plans sets from those libraries, and the songs play in Spotify or Apple Music.
 

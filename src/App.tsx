@@ -4,7 +4,8 @@ import { AudioEngine } from './audio/engine';
 import { DeckPanel } from './components/DeckPanel';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
-import { Mixer } from './components/Mixer';
+import { Crossfader, Mixer } from './components/Mixer';
+import { playThroughSilentSwitch, useKeepAwake } from './phone';
 import { ScrollingWaveforms } from './components/Waveforms';
 import { TransitionCoach } from './components/TransitionCoach';
 import { useEngine } from './hooks';
@@ -49,6 +50,10 @@ export default function App() {
   const [planning, setPlanning] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
   const [view, setView] = useState<'collection' | 'plan' | 'stream'>('collection');
+  // Phones show one part at a time, picked with the tabs at the bottom.
+  const [phoneTab, setPhoneTab] = useState<'decks' | 'mixer' | 'library'>('decks');
+  useKeepAwake(engine);
+  useEffect(playThroughSilentSwitch, []);
   const [stream, setStreamState] = useState<StreamState | null>(() => loadStream());
   const [streamNote, setStreamNote] = useState<string | null>(null);
   const setStream = (s: StreamState | null) => {
@@ -102,6 +107,8 @@ export default function App() {
   useEffect(() => {
     void loadTracks().then(async (saved) => {
       setTracks(saved);
+      // Nothing to play yet: on a phone, start where songs are added.
+      if (!saved.length) setPhoneTab('library');
       for (const t of saved) {
         if (t.status === 'queued' || t.status === 'analyzing') {
           const file = await loadAudio(t.id);
@@ -399,7 +406,7 @@ export default function App() {
 
   return (
     <div
-      className={`app${dragging ? ' dragging' : ''}`}
+      className={`app phone-${phoneTab}${dragging ? ' dragging' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -485,6 +492,29 @@ export default function App() {
         }}
       />
       {dragging && <div className="drop-overlay">Drop to add to your collection</div>}
+
+      <nav className="phone-dock" aria-label="Sections">
+        <Crossfader engine={engine} />
+        <div className="phone-tabs" role="tablist">
+          {(
+            [
+              ['decks', 'Decks'],
+              ['mixer', 'Mixer'],
+              ['library', view === 'plan' ? 'Set plan' : view === 'stream' ? 'Planner' : 'Library'],
+            ] as const
+          ).map(([tab, label]) => (
+            <button
+              key={tab}
+              role="tab"
+              aria-selected={phoneTab === tab}
+              className={phoneTab === tab ? 'on' : ''}
+              onClick={() => setPhoneTab(tab)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
     </div>
   );
 }
