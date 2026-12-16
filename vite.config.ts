@@ -63,6 +63,9 @@ export default defineConfig(({ mode }) => {
   // self-made, so the phone warns about it once.
   const phone = mode === 'phone';
   return {
+    // The online demo lives in a folder (https://<user>.github.io/<repo>/);
+    // its build sets BASE_PATH.
+    base: process.env.BASE_PATH ?? '/',
     plugins: [react(), planApi(), ...(phone ? [basicSsl({ name: 'ai-dj' })] : [])],
     // 127.0.0.1 rather than "localhost": Spotify only signs in to loopback IP
     // addresses.

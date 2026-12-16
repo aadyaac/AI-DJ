@@ -5,6 +5,7 @@ import { DeckPanel } from './components/DeckPanel';
 import { RecordControls } from './components/RecordControls';
 import { ControllerButton } from './components/ControllerPanel';
 import { Controllers } from './midi/controller';
+import { fetchDemoTracks } from './library/demo';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { Crossfader, Mixer } from './components/Mixer';
@@ -147,6 +148,21 @@ export default function App() {
     },
     [runAnalysis],
   );
+
+  // The demo tracks, for trying the app without your own songs.
+  const [demoLoading, setDemoLoading] = useState<string | null>(null);
+  const addDemo = useCallback(async () => {
+    setDemoLoading('Downloading demo tracks…');
+    try {
+      const files = await fetchDemoTracks((done, total) => setDemoLoading(`Downloading demo tracks… ${done}/${total}`));
+      await addFiles(files);
+      setMessage('Demo tracks added. Press AUTO to let the app mix them, or load one onto a deck.');
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Couldn’t load the demo tracks.');
+    } finally {
+      setDemoLoading(null);
+    }
+  }, [addFiles]);
 
   const loadOntoDeck = useCallback(
     async (deckId: 1 | 2, trackId: string): Promise<boolean> => {
@@ -485,6 +501,8 @@ export default function App() {
           onLoad={(d, id) => void loadOntoDeck(d, id)}
           onRemove={(id) => void remove(id)}
           onAddFiles={() => fileInput.current?.click()}
+          onDemo={() => void addDemo()}
+          demoLoading={demoLoading}
         />
       )}
 

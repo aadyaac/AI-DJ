@@ -2,7 +2,11 @@
 
 A web app for DJing with your own music, with AI that helps pick and mix tracks. It runs in the browser on a laptop or phone, and your music never leaves your device.
 
-**Status: step 7 — describe the vibe and the AI plans your set, then change it mid-set as the room reacts; the Auto DJ picks each next track, tells you when and how to transition, or does it all for you. Planner mode plans sets from Spotify and Apple Music playlists. Key lock keeps every track in its own key when the tempo changes. It works on phones too.**
+**[▶ Try the live demo](https://aadyaac.github.io/AI-DJ-/)**: open it in Chrome or Safari, press **Try it with 5 demo tracks**, then **AUTO** and listen to it mix.
+
+![AI DJ auto-mixing two tracks: beat-synced waveforms, the coach counting down to the bass swap, and the collection rated by how well each track mixes next](docs/screenshot.png)
+
+**What it does:** describe the vibe and the AI plans your set, then changes it mid-set as the room reacts. The Auto DJ picks each next track and tells you when and how to transition, or does it all for you, keeping two tracks' vocals apart. It has hot cues, loops, echo and key lock, records your mix, works with DJ controllers, and runs on phones. Planner mode plans sets from Spotify and Apple Music playlists.
 
 ## What works now
 
@@ -156,6 +160,10 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 | `src/library/store.ts` | Saving tracks in the browser |
 | `src/components/` | Decks, mixer, knobs, waveforms, coach banner and library table |
 | `scripts/make_test_tracks.py` | Generates test songs with a known tempo, key and layout (intro, drop, break, drop, outro) |
+
+## Online demo
+
+The [live demo](https://aadyaac.github.io/AI-DJ-/) is this app on GitHub Pages, published by `.github/workflows/pages.yml` on every push to `main`. It has five demo tracks: original music made for this app by `scripts/make_demo_tracks.py`, with DJ-style intros, drops, breakdowns and outros, two of them with a sung lead. Everything runs in the browser, so it all works there except the parts that need a server with your keys: set planning uses the built-in planner instead of Claude, and Apple Music sign-in is off.
 
 ## Run it
 

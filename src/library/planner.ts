@@ -13,9 +13,12 @@ import {
   type SetPlan,
 } from '../music/setPlan';
 
+import { STATIC_NOTE, STATIC_SITE } from './demo';
+
 const STORAGE_KEY = 'ai-dj-plan';
 
 async function askServer(request: PlanRequest): Promise<{ summary: string; steps: PlanStep[] }> {
+  if (STATIC_SITE) throw new Error(STATIC_NOTE);
   const res = await fetch('/api/plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

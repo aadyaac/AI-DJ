@@ -3,6 +3,7 @@
 // songs stay in their playlist order with a note saying why.
 
 import type { StreamPlan, StreamPlanRequest, StreamStep, StreamTrack } from './types';
+import { STATIC_SITE } from '../library/demo';
 
 const STORAGE_KEY = 'ai-dj-stream';
 
@@ -48,6 +49,7 @@ export function unplanned(vibe: string, minutes: number | null, tracks: StreamTr
 
 export async function makeStreamPlan(vibe: string, minutes: number | null, tracks: StreamTrack[]): Promise<StreamPlan> {
   try {
+    if (STATIC_SITE) throw new Error('Claude planning runs when you run the app on your own computer.');
     const res = await fetch('/api/plan-stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

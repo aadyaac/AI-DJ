@@ -29,9 +29,11 @@ export interface LibraryProps {
   onLoad: (deck: 1 | 2, trackId: string) => void;
   onRemove: (trackId: string) => void;
   onAddFiles: () => void;
+  onDemo: () => void; // add the demo tracks
+  demoLoading: string | null;
 }
 
-export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onStream, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles }: LibraryProps) {
+export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onStream, loadedIds, lockedDecks, onLoad, onRemove, onAddFiles, onDemo, demoLoading }: LibraryProps) {
   const [sort, setSort] = useState<SortKey>('added');
   const [query, setQuery] = useState('');
 
@@ -182,9 +184,15 @@ export function Library({ tracks, reference, suggestedId, planLabel, onPlan, onS
           </tbody>
         </table>
         {tracks.length === 0 && (
-          <div className="empty" onClick={onAddFiles}>
-            <strong>Drop songs anywhere, or click to add them</strong>
-            <span>MP3, WAV, M4A, FLAC… Files stay on your device.</span>
+          <div className="empty">
+            <button className="empty-add" onClick={onAddFiles}>
+              <strong>Drop songs anywhere, or click to add them</strong>
+              <span>MP3, WAV, M4A, FLAC… Files stay on your device.</span>
+            </button>
+            <span className="empty-or">or</span>
+            <button className="btn add demo-btn" onClick={onDemo} disabled={!!demoLoading}>
+              {demoLoading ?? '▶ Try it with 5 demo tracks'}
+            </button>
           </div>
         )}
       </div>

@@ -13,6 +13,8 @@ declare global {
   }
 }
 
+import { STATIC_SITE } from '../library/demo';
+
 const SCRIPT = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js';
 
 export class AppleError extends Error {}
@@ -20,6 +22,7 @@ export class AppleError extends Error {}
 let instance: Promise<any> | null = null;
 
 export async function appleAvailable(): Promise<boolean> {
+  if (STATIC_SITE) return false;
   const res = await fetch('/api/apple-token').catch(() => null);
   return Boolean(res?.ok);
 }
@@ -39,6 +42,7 @@ function loadScript(): Promise<void> {
 
 async function music(): Promise<any> {
   instance ??= (async () => {
+    if (STATIC_SITE) throw new AppleError('Apple Music sign-in needs the app running on your own computer. You can still open a playlist file exported from the Music app.');
     const res = await fetch('/api/apple-token');
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new AppleError(data.error ?? 'Apple Music is not set up on this computer.');

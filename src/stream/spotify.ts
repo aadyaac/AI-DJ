@@ -44,7 +44,8 @@ export class SpotifyError extends Error {
 }
 
 export function redirectUri(): string {
-  return `${location.origin}/`;
+  // The page's own address (the app can live in a folder, as on GitHub Pages).
+  return new URL(import.meta.env.BASE_URL, location.origin).href;
 }
 
 // Spotify only accepts http redirect URIs on a loopback IP address.
