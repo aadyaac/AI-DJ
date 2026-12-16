@@ -68,6 +68,8 @@ export class Deck {
   loopBeats = 4; // size the LOOP button sets
   hotCues: (number | null)[] = loadHotCues('');
   echoOn = false;
+  cueOn = false; // 🎧: in the headphones
+  private readonly cueSend: GainNode;
 
   private player: AudioWorkletNode | null = null; // created once the worklet has loaded
   // Fallback when the browser won't run the worklet (a phone on a plain
@@ -82,6 +84,7 @@ export class Deck {
     private readonly ctx: AudioContext,
     output: AudioNode,
     private readonly onChange: () => void,
+    cueBus?: AudioNode,
   ) {
     this.trim = ctx.createGain();
     this.low = ctx.createBiquadFilter();
@@ -125,6 +128,12 @@ export class Deck {
       .connect(this.xfade)
       .connect(output);
     this.fader.connect(this.meter);
+    // Headphone cue: after the EQ and filter, before the channel fader, so
+    // you can hear the deck with its fader down.
+    this.cueSend = ctx.createGain();
+    this.cueSend.gain.value = 0;
+    this.filter.connect(this.cueSend);
+    if (cueBus) this.cueSend.connect(cueBus);
     this.filter.connect(this.echoSend).connect(this.echoDelay).connect(tone).connect(feedback).connect(this.echoDelay);
     tone.connect(echoReturn).connect(output);
     this.setVolume(this.volume);
@@ -401,6 +410,12 @@ export class Deck {
   }
 
   // ---- Echo ----
+
+  setCue(on: boolean): void {
+    this.cueOn = on;
+    this.cueSend.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.005);
+    this.onChange();
+  }
 
   setEcho(on: boolean, when?: number): void {
     this.echoOn = on;

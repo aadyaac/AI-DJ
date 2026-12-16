@@ -3,6 +3,7 @@
 import { Deck, makeLoadedTrack } from './deck';
 import playerUrl from './player.worklet.ts?worker&url';
 import { MixRecorder } from './recorder';
+import { Headphones } from './headphones';
 import { computePeaks } from './peaks';
 import { syncTo } from './beats';
 import { BEATS_PER_BAR, CUT_LEAD_BARS, barAt, barTime, planTransition, type TransitionPlan } from './structure';
@@ -16,6 +17,7 @@ export class AudioEngine {
   readonly ctx: AudioContext;
   readonly master: GainNode;
   readonly recorder: MixRecorder;
+  readonly headphones: Headphones;
   private bends = new Map<1 | 2, { base: number; timer: number }>();
   readonly decks: [Deck, Deck];
   crossfader = 0; // -1 = all deck 1, +1 = all deck 2
@@ -61,11 +63,13 @@ export class AudioEngine {
     limiter.ratio.value = 20;
     limiter.attack.value = 0.002;
     limiter.release.value = 0.2;
-    this.master.connect(limiter).connect(this.ctx.destination);
+    this.master.connect(limiter);
+    this.headphones = new Headphones(this.ctx, limiter, () => this.emit());
     this.recorder = new MixRecorder(this.ctx, limiter, () => this.emit());
     this.master.gain.value = this.masterVolume;
     const changed = () => this.emit();
-    this.decks = [new Deck(1, this.ctx, this.master, changed), new Deck(2, this.ctx, this.master, changed)];
+    const cue = this.headphones.cueBus;
+    this.decks = [new Deck(1, this.ctx, this.master, changed, cue), new Deck(2, this.ctx, this.master, changed, cue)];
     // Without the worklet (browsers only allow it on secure pages: https, or
     // this computer) the decks fall back to plain playback without key lock.
     this.ready = (this.ctx.audioWorklet ? this.ctx.audioWorklet.addModule(playerUrl) : Promise.reject(new Error('no worklet')))
@@ -278,6 +282,12 @@ export class AudioEngine {
 
   resizeLoop(deckId: 1 | 2, factor: 0.5 | 2): void {
     this.deck(deckId).resizeLoop(factor);
+  }
+
+  // 🎧: hear a deck in the headphones.
+  toggleCue(deckId: 1 | 2): void {
+    const d = this.deck(deckId);
+    d.setCue(!d.cueOn);
   }
 
   toggleEcho(deckId: 1 | 2): void {

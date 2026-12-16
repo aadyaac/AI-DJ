@@ -76,6 +76,8 @@ describe('importMixxx', () => {
       <control><group>[EqualizerRack1_[Channel1]_Effect1]</group><key>parameter1</key><status>0xB0</status><midino>0x0F</midino></control>
       <control><group>[QuickEffectRack1_[Channel2]]</group><key>super1</key><status>0xB6</status><midino>0x18</midino></control>
       <control><group>[Master]</group><key>crossfader</key><status>0xB6</status><midino>0x1F</midino></control>
+      <control><group>[Channel1]</group><key>pfl</key><status>0x90</status><midino>0x54</midino></control>
+      <control><group>[Master]</group><key>headMix</key><status>0xB6</status><midino>0x0C</midino></control>
       <control><group>[Sampler1]</group><key>start_play</key><status>0x97</status><midino>0x30</midino></control>
     </controls>
   </controller>
@@ -89,6 +91,8 @@ describe('importMixxx', () => {
       { key: 'cc:0:15', target: '1.low' },
       { key: 'cc:6:24', target: '2.filter' },
       { key: 'cc:6:31', target: 'crossfader' },
+      { key: 'note:0:84', target: '1.pfl' },
+      { key: 'cc:6:12', target: 'cueMix' },
     ]);
     expect(r.skipped).toBe(3);
     expect(keyOf({ type: 'note', channel: 0, number: 11 })).toBe('note:0:11');

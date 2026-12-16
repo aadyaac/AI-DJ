@@ -6,7 +6,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 
 ![AI DJ auto-mixing two tracks: beat-synced waveforms, the coach counting down to the bass swap, and the collection rated by how well each track mixes next](docs/screenshot.png)
 
-**What it does:** describe the vibe and the AI plans your set, then changes it mid-set as the room reacts. The Auto DJ picks each next track and tells you when and how to transition, or does it all for you, keeping two tracks' vocals apart. It has hot cues, loops, echo and key lock, records your mix, works with DJ controllers, and runs on phones. Planner mode plans sets from Spotify and Apple Music playlists.
+**What it does:** describe the vibe and the AI plans your set, then changes it mid-set as the room reacts. The Auto DJ picks each next track and tells you when and how to transition, or does it all for you, keeping two tracks' vocals apart. It has headphone cueing, hot cues, loops, echo and key lock, records your mix, works with DJ controllers, and runs on phones. Planner mode plans sets from Spotify and Apple Music playlists.
 
 ## What works now
 
@@ -92,6 +92,11 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
   - colors run from pink for bass-heavy sound to blue for bright sound
 - **Beat counter** showing where each deck is in the 4-beat bar.
 - **Mixer:** trim (set automatically on load), 3-band EQ (HI, MID, LOW; turn LOW all the way down to cut the bass), a FILTER knob (left muffles, right thins out), channel faders, level meters, a crossfader and master volume.
+- **Headphone cueing:** the 🎧 button under each channel fader puts that deck in your headphones, even with its fader down, so you can hear the next track, line it up and pick the moment before the crowd hears it. **CUE/MIX** blends between the cued decks and the main mix, and **LEVEL** sets the headphone volume. **Set up** picks where the headphones are:
+  - **Split:** one pair of headphones, with the main mix in the left ear and the cue in the right. Works with any headphones, on a computer or phone; with a splitter cable, the left side can go to the speakers.
+  - **Separate output:** headphones on a second sound device, like a USB sound card (Chrome or Edge on a computer).
+  - **DJ controller:** controllers with their own sound card (Pioneer DDJ, Numark, Hercules) play the speakers on outputs 1-2 and the headphones on 3-4. Pick the controller as the main output.
+  - **Test** plays a beep in the headphones only. The setup is remembered.
 - **Keyboard:** Z = cue, X = play for deck 1; N = cue, M = play for deck 2.
 - **Quantize (Q):** cue points, hot cues and loops snap to the beat.
 - **Hot cues:** four pads per deck. Tap an empty pad to store the spot, tap it again to jump there (on the beat, so a playing deck stays in time). Hold it, shift-click or right-click to clear it. They're saved per track and show as numbered flags on the waveforms.
@@ -107,7 +112,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 
 ### DJ controller
 - **Plug in a MIDI controller** (Pioneer DDJ, Numark, Hercules, Traktor and others) with USB and press **CTRL** in the top bar, then **Connect controller**. Works in Chrome and Edge on a computer, and Chrome on Android. Safari and iPhones don't support MIDI controllers.
-- **Learn:** press Learn next to a control (play, cue, sync, key lock, hot cues, loops, echo, jog wheel, tempo fader, trim, EQ, filter, channel faders, crossfader, master, Auto, record, clip), then press or move the matching part of the controller. ⇅ reverses a fader or wheel.
+- **Learn:** press Learn next to a control (play, cue, sync, key lock, hot cues, loops, echo, headphone cue, jog wheel, tempo fader, trim, EQ, filter, channel faders, crossfader, master, headphone cue/mix and level, Auto, record, clip), then press or move the matching part of the controller. ⇅ reverses a fader or wheel.
 - **Jog wheels:** turning one while the deck plays nudges it faster or slower for a moment, to line up the beats by hand; while stopped it moves through the track. Both common ways wheels send their movement are detected by themselves.
 - **Mixxx mappings:** [Mixxx](https://mixxx.org), the free DJ app, has mapping files for hundreds of controllers. **Import Mixxx mapping** takes the controls that are mapped directly in one (`.midi.xml`). Many controllers do some controls in Mixxx scripts, which can't be imported: map those with Learn.
 - Mappings are saved in the browser for each controller, and it reconnects by itself next time.
@@ -144,6 +149,7 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Key lock:** `src/audio/stretch.ts` is a time-stretcher using WSOLA (waveform-similarity overlap-add). It cuts the track into overlapping 46 ms slices and takes them from the track faster or slower than it writes them out. Each slice is moved by up to 6 ms to where it best continues the previous one, so they join smoothly. At normal speed the audio comes out unchanged. It runs on the audio thread in an AudioWorklet (`src/audio/player.worklet.ts`), and every play, tempo and key lock change is scheduled for an exact sample, so synced decks stay within about a millisecond of each other. It uses about 1% of a laptop CPU core per deck. It has tests for unchanged pitch, speed, drum-hit timing (within 2 ms) and exact playback at normal speed.
 - **Vocal detection:** `src/analysis/vocals.ts` separates the sustained, pitched part of the sound from the drums (harmonic/percussive separation by median filtering), then measures how much the 300–3400 Hz harmonic part moves in pitch and level, which singing and lead lines do and pads and bass don't. It gives a 0–1 score four times a second, with tests on a synthetic song with and without a singer.
 - **Recording:** `src/audio/tap.worklet.ts` sits on the master output on the audio thread. It always keeps the last 90 seconds (for CLIP) and, while recording WAV, sends the mix to the page a second at a time; `src/audio/recorder.ts` writes the WAV file (`src/audio/wav.ts`) or uses the browser's MediaRecorder for the compressed format.
+- **Headphones:** `src/audio/headphones.ts` takes each cued deck after its EQ and filter (before the fader) and blends it with the main mix. It then routes the result: both mixed to mono into the two ears for split, a second audio element on another output device for separate, or a 4-channel output (1-2 speakers, 3-4 headphones) for controllers.
 - **Controllers:** `src/midi/mapping.ts` reads MIDI messages, learns and stores mappings, decodes jog wheels and imports Mixxx files (with tests); `src/midi/controller.ts` connects it to Web MIDI and the decks.
 - **Song structure:** `src/audio/structure.ts` rates every bar's intensity (loudness plus bass), averages it per 8-bar phrase, labels the quiet and loud parts, and plans the transition: when to start, how many bars to blend (8 to 32, as long as the outro and the next intro allow) and when to swap the bass. `src/audio/coach.ts` turns that into the coach's instructions. Both have tests.
 - **Beat-matching:** `src/audio/beats.ts` fits a steady beat grid to the detected beats, then works out the playback rate and the position nudge that put one deck's beats on the other's (with tests).
@@ -255,6 +261,7 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 - **Section labels are a guess from loudness and bass,** so a quiet verse can be called a break. The mix-out point is usually still sensible.
 - **Vocal detection is a guess too.** Strong lead synths count as vocals, and very quiet vocals under loud drums can be missed.
 - **Controllers:** the controller's lights don't follow the app yet, there are no SHIFT layers, and jog wheels nudge and move through the track but don’t scratch.
+- **Headphones on a separate output** play a few hundredths of a second behind the speakers (the browser buffers a second output). The split and DJ controller setups have no delay.
 - **Recording long WAV mixes on a phone** can run out of memory, which is why phones record the compressed format by default.
 
 ## Roadmap
@@ -268,6 +275,8 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 7. ~~Phone app: touch layout, screen stays on, Add to Home Screen~~
 8. ~~Smarter transitions: vocal detection, build-ups, loop and echo outs, sharp bass swaps~~
 9. ~~Hot cues, loops and echo; record the mix; DJ controller support~~
+10. ~~Online demo with demo tracks~~
+11. ~~Headphone cueing~~
 
 **Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode plans sets from those libraries, and the songs play in Spotify or Apple Music.
 

@@ -379,6 +379,109 @@ select {
   }
 }
 
+/* Headphone cueing. */
+.btn.pfl {
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+
+.btn.pfl.on {
+  color: #0a0a14;
+  background: var(--amber);
+  border-color: var(--amber);
+  box-shadow: 0 0 12px rgba(255, 181, 71, 0.45);
+}
+
+.phones {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.btn.phones-setup {
+  padding: 4px 8px;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+
+.btn.phones-setup.on {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.hp-panel {
+  width: min(640px, 100%);
+}
+
+.hp-modes {
+  display: grid;
+  gap: 6px;
+}
+
+.hp-mode {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.hp-mode span {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.hp-mode.on {
+  border-color: var(--amber);
+  box-shadow: 0 0 12px rgba(255, 181, 71, 0.25);
+}
+
+.hp-mode:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.hp-devices {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.hp-device {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hp-device select {
+  min-width: 260px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.hp-error {
+  margin: 0;
+  color: #ff7a8f;
+  font-size: 13px;
+}
+
 .toast {
   border: 1px solid var(--amber);
   background: rgba(255, 181, 71, 0.1);

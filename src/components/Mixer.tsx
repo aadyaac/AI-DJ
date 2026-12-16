@@ -1,10 +1,11 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+import { HeadphonePanel } from './HeadphonePanel';
 import type { AudioEngine } from '../audio/engine';
 import type { Deck } from '../audio/deck';
 import { useAnimationFrame } from '../hooks';
 import { Knob } from './Knob';
 
-function Channel({ deck, color }: { deck: Deck; color: string }) {
+function Channel({ engine, deck, color, onSetup }: { engine: AudioEngine; deck: Deck; color: string; onSetup: () => void }) {
   return (
     <div className="channel">
       <Knob label="TRIM" value={deck.trimValue} onChange={(v) => deck.setTrim(v)} color={color} size={34} />
@@ -25,6 +26,18 @@ function Channel({ deck, color }: { deck: Deck; color: string }) {
         aria-label={`Deck ${deck.id} volume`}
         style={{ accentColor: color }}
       />
+      <button
+        className={`btn pfl${deck.cueOn ? ' on' : ''}`}
+        onClick={() => {
+          engine.toggleCue(deck.id);
+          // Nowhere to hear it yet: set the headphones up first.
+          if (engine.headphones.settings.mode === 'off' && deck.cueOn) onSetup();
+        }}
+        title={`Headphones: hear deck ${deck.id} in your headphones, even with its fader down`}
+        aria-pressed={deck.cueOn}
+      >
+        <PhonesIcon />
+      </button>
     </div>
   );
 }
@@ -85,15 +98,71 @@ export function Crossfader({ engine }: { engine: AudioEngine }) {
   );
 }
 
+export function PhonesIcon() {
+  return (
+    <svg viewBox="0 0 20 18" width="16" height="14" aria-hidden="true">
+      <path d="M2.5 12 V9.5 a7.5 7.5 0 0 1 15 0 V12" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="1" y="10.5" width="4.5" height="6.5" rx="1.6" fill="currentColor" />
+      <rect x="14.5" y="10.5" width="4.5" height="6.5" rx="1.6" fill="currentColor" />
+    </svg>
+  );
+}
+
+const MODE_LABEL = { off: 'Set up', split: 'Split', device: 'Own output', channels: 'Ch 3-4' } as const;
+
+// Headphone level, the cue/main-mix blend, and the setup.
+function Phones({ engine, onSetup }: { engine: AudioEngine; onSetup: () => void }) {
+  const hp = engine.headphones;
+  const off = hp.settings.mode === 'off';
+  return (
+    <div className="phones">
+      <button
+        className={`btn phones-setup${off ? '' : ' on'}`}
+        onClick={onSetup}
+        title="Set up headphones for cueing"
+      >
+        <PhonesIcon />
+        {MODE_LABEL[hp.settings.mode]}
+      </button>
+      <Knob
+        label="CUE/MIX"
+        value={hp.settings.mix}
+        min={0}
+        max={1}
+        origin={0}
+        resetTo={0.2}
+        onChange={(v) => hp.setMix(v)}
+        color="var(--amber)"
+        size={30}
+      />
+      <Knob
+        label="LEVEL"
+        value={hp.settings.volume}
+        min={0}
+        max={1}
+        origin={0}
+        resetTo={0.8}
+        onChange={(v) => hp.setVolume(v)}
+        color="var(--amber)"
+        size={30}
+      />
+    </div>
+  );
+}
+
 export function Mixer({ engine }: { engine: AudioEngine }) {
+  const [setup, setSetup] = useState(false);
+  const open = () => setSetup(true);
   return (
     <section className="mixer">
       <div className="mixer-channels">
-        <Channel deck={engine.decks[0]} color="var(--pink)" />
+        <Channel engine={engine} deck={engine.decks[0]} color="var(--pink)" onSetup={open} />
         <Meters engine={engine} />
-        <Channel deck={engine.decks[1]} color="var(--blue)" />
+        <Channel engine={engine} deck={engine.decks[1]} color="var(--blue)" onSetup={open} />
       </div>
+      <Phones engine={engine} onSetup={open} />
       <Crossfader engine={engine} />
+      {setup && <HeadphonePanel engine={engine} onClose={() => setSetup(false)} />}
     </section>
   );
 }

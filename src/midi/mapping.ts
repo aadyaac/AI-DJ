@@ -15,6 +15,7 @@ export type DeckTarget =
   | 'loopHalf'
   | 'loopDouble'
   | 'echo'
+  | 'pfl'
   | 'tempo'
   | 'jog'
   | 'trim'
@@ -24,7 +25,7 @@ export type DeckTarget =
   | 'filter'
   | 'volume';
 
-export type GlobalTarget = 'crossfader' | 'master' | 'auto' | 'record' | 'clip';
+export type GlobalTarget = 'crossfader' | 'master' | 'cueMix' | 'phones' | 'auto' | 'record' | 'clip';
 
 export type TargetId = `${1 | 2}.${DeckTarget}` | GlobalTarget;
 
@@ -43,6 +44,7 @@ const DECK_TARGETS: { id: DeckTarget; label: string; kind: Kind }[] = [
   { id: 'loopHalf', label: 'Loop ½', kind: 'button' },
   { id: 'loopDouble', label: 'Loop ×2', kind: 'button' },
   { id: 'echo', label: 'Echo', kind: 'button' },
+  { id: 'pfl', label: 'Headphones 🎧', kind: 'button' },
   { id: 'jog', label: 'Jog wheel', kind: 'jog' },
   { id: 'tempo', label: 'Tempo fader', kind: 'absolute' },
   { id: 'trim', label: 'Trim', kind: 'absolute' },
@@ -56,6 +58,8 @@ const DECK_TARGETS: { id: DeckTarget; label: string; kind: Kind }[] = [
 const GLOBAL_TARGETS: { id: GlobalTarget; label: string; kind: Kind }[] = [
   { id: 'crossfader', label: 'Crossfader', kind: 'absolute' },
   { id: 'master', label: 'Master volume', kind: 'absolute' },
+  { id: 'cueMix', label: 'Headphones cue/mix', kind: 'absolute' },
+  { id: 'phones', label: 'Headphones level', kind: 'absolute' },
   { id: 'auto', label: 'Auto on/off', kind: 'button' },
   { id: 'record', label: 'Record on/off', kind: 'button' },
   { id: 'clip', label: 'Save a clip', kind: 'button' },
@@ -210,6 +214,7 @@ const MIXXX_DECK_KEYS: Record<string, DeckTarget> = {
   reloop_toggle: 'loop',
   loop_halve: 'loopHalf',
   loop_double: 'loopDouble',
+  pfl: 'pfl',
   rate: 'tempo',
   jog: 'jog',
   pregain: 'trim',
@@ -228,6 +233,8 @@ function mixxxTarget(group: string, key: string): TargetId | null {
   if (group === '[Master]' || group === '[Mixer]') {
     if (key === 'crossfader') return 'crossfader';
     if (key === 'gain') return 'master';
+    if (key === 'headMix') return 'cueMix';
+    if (key === 'headGain') return 'phones';
   }
   return null;
 }

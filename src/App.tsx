@@ -40,6 +40,13 @@ export default function App() {
   const [engine] = useState(() => new AudioEngine());
   const [controllers] = useState(() => new Controllers(engine, (m) => setMessage(m)));
   useEffect(() => controllers.resume(), [controllers]);
+  // Headphone setups that play to another device need a click on the page
+  // first, so the saved one comes back on the first click.
+  useEffect(() => {
+    const restore = () => void engine.headphones.restore();
+    window.addEventListener('pointerdown', restore, { once: true });
+    return () => window.removeEventListener('pointerdown', restore);
+  }, [engine]);
   useEngine(engine);
   useEffect(() => {
     // Handy for debugging in the browser console. Set here rather than above

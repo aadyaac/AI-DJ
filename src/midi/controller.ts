@@ -187,6 +187,8 @@ export class Controllers {
         }
       } else if (name === 'crossfader') e.setCrossfader(bipolar(v));
       else if (name === 'master') e.setMasterVolume(v);
+      else if (name === 'cueMix') e.headphones.setMix(v);
+      else if (name === 'phones') e.headphones.setVolume(v);
       return;
     }
     // A button press.
@@ -216,6 +218,9 @@ export class Controllers {
           break;
         case 'echo':
           e.toggleEcho(id);
+          break;
+        case 'pfl':
+          e.toggleCue(id);
           break;
         default:
           if (name.startsWith('hotcue')) e.hotCue(id, Number(name.slice(6)) - 1);
