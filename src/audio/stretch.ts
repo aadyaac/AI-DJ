@@ -34,6 +34,7 @@ export class Stretcher {
   private outPos = 0;
   private anchorOut = 0;
   private anchorIn = 0;
+  private loop: { start: number; end: number } | null = null; // samples
 
   // Key lock state.
   private frameStart = 0; // track sample the last slice was taken from
@@ -58,7 +59,11 @@ export class Stretcher {
 
   // Track position (samples) that output sample `out` should play.
   private nominal(out: number): number {
-    return this.anchorIn + (out - this.anchorOut) * this.rate;
+    const x = this.anchorIn + (out - this.anchorOut) * this.rate;
+    // In a loop: past its end, carry on from its start.
+    const l = this.loop;
+    if (!l || x < l.end) return x;
+    return l.start + ((x - l.start) % (l.end - l.start));
   }
 
   // The track position being played now, in samples.
@@ -81,6 +86,24 @@ export class Stretcher {
     this.anchorIn = this.position;
     this.anchorOut = this.outPos;
     this.rate = rate;
+  }
+
+  // Repeat the track between `start` and `end` (samples), from now on; null
+  // to carry on past the end of the loop. With key lock on, the slices blend
+  // across the loop point, so it repeats without a click.
+  setLoop(loop: { start: number; end: number } | null): void {
+    this.anchorIn = this.position;
+    this.anchorOut = this.outPos;
+    this.loop = loop && loop.end > loop.start ? { ...loop } : null;
+  }
+
+  // Move on `count` output samples without playing them (a command that
+  // reached the audio thread late), then carry on cleanly from there.
+  skip(count: number): void {
+    this.outPos += count;
+    this.anchorIn = this.position;
+    this.anchorOut = this.outPos;
+    if (this.keyLock) this.resetSlices();
   }
 
   setKeyLock(on: boolean): void {

@@ -4,13 +4,21 @@
 // locked together.
 
 import { Stretcher } from './stretch';
+import './tap.worklet'; // the mix tap lives in the same module
 
 export type PlayerCommand =
   | { type: 'load'; channels: Float32Array[] }
-  | { type: 'play'; at: number; position: number; rate: number; keyLock: boolean; id: number }
+  | { type: 'play'; at: number; position: number; rate: number; keyLock: boolean; id: number; loop: Loop | null }
   | { type: 'stop'; at: number }
   | { type: 'rate'; at: number; rate: number }
-  | { type: 'keylock'; at: number; on: boolean };
+  | { type: 'keylock'; at: number; on: boolean }
+  | { type: 'loop'; at: number; loop: Loop | null };
+
+// Loop points in track time (seconds).
+export interface Loop {
+  start: number;
+  end: number;
+}
 
 export type PlayerEvent = { type: 'ended'; id: number };
 
@@ -52,7 +60,10 @@ class DeckPlayer extends AudioWorkletProcessor {
     const late = Math.max(0, frame - Math.round(cmd.at * sampleRate));
     switch (cmd.type) {
       case 'play':
-        s.start(cmd.position * sampleRate + late * cmd.rate, cmd.rate, cmd.keyLock);
+        s.setLoop(null);
+        s.start(cmd.position * sampleRate, cmd.rate, cmd.keyLock);
+        if (cmd.loop) s.setLoop({ start: cmd.loop.start * sampleRate, end: cmd.loop.end * sampleRate });
+        if (late) s.skip(late);
         this.playing = true;
         this.playId = cmd.id;
         break;
@@ -64,6 +75,9 @@ class DeckPlayer extends AudioWorkletProcessor {
         break;
       case 'keylock':
         s.setKeyLock(cmd.on);
+        break;
+      case 'loop':
+        s.setLoop(cmd.loop && { start: cmd.loop.start * sampleRate, end: cmd.loop.end * sampleRate });
         break;
     }
   }

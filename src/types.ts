@@ -17,10 +17,13 @@ export interface TrackAnalysis {
   downbeat?: number; // time of a "one" of the bar, seconds
   gridSpread?: number; // how far detected beats sit from the grid (ms); high = tempo wanders
   version?: number;
+  // Added in version 3: vocals and lead melody, LEAD_RATE (4) values a
+  // second, each 0..1 (see analysis/vocals.ts).
+  lead?: number[];
 }
 
 // Bump when the analysis changes in a way saved tracks should pick up.
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 
 export type TrackStatus = 'queued' | 'analyzing' | 'ready' | 'error';
 

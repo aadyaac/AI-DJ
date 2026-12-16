@@ -11,6 +11,7 @@ import { toCamelot, formatCamelot, type Scale } from '../music/camelot';
 import { ANALYSIS_SAMPLE_RATE } from './decode';
 import { fitGrid } from '../audio/beats';
 import { bassEnvelope, chooseBeatPhase, envelope, findDownbeat } from './rhythm';
+import { leadActivity } from './vocals';
 import { ANALYSIS_VERSION, type TrackAnalysis } from '../types';
 
 export interface AnalyzeRequest {
@@ -98,6 +99,7 @@ export function analyze(samples: Float32Array, duration: number): TrackAnalysis 
       downbeat: Math.round(downbeat * 1e4) / 1e4,
       gridSpread: Math.round(fitted.spread * 10000) / 10,
       version: ANALYSIS_VERSION,
+      lead: leadActivity(samples, ANALYSIS_SAMPLE_RATE),
     };
   } finally {
     signal.delete?.();

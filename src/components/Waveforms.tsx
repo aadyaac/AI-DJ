@@ -1,3 +1,4 @@
+import { HOT_CUE_COLORS } from '../library/hotCues';
 import { useEffect, useRef, useState } from 'react';
 import type { AudioEngine } from '../audio/engine';
 import type { Deck } from '../audio/deck';
@@ -142,6 +143,32 @@ function drawLane(
     ctx.fillStyle = peakColor(b, time < pos ? 0.45 : 1);
     ctx.fillRect(xOf(time), mid - 2 - bh, barW, bh * 2);
   }
+
+  // Loop region.
+  if (deck.loop) {
+    const lx = xOf(deck.loop.start);
+    const rx = xOf(deck.loop.end);
+    ctx.fillStyle = 'rgba(88,230,160,0.16)';
+    ctx.fillRect(lx, y0, rx - lx, h);
+    ctx.fillStyle = '#58e6a0';
+    ctx.fillRect(lx, y0, 1.5, h);
+    ctx.fillRect(rx - 1.5, y0, 1.5, h);
+  }
+
+  // Hot cues: a coloured flag with the pad number.
+  ctx.font = '600 9px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  deck.hotCues.forEach((cue, i) => {
+    if (cue === null) return;
+    const hx = xOf(cue);
+    if (hx < -8 || hx > w + 8) return;
+    ctx.fillStyle = HOT_CUE_COLORS[i];
+    ctx.fillRect(hx - 0.75, y0, 1.5, h);
+    ctx.fillRect(hx, y0 + h - 12, 11, 12);
+    ctx.fillStyle = '#0a0a14';
+    ctx.fillText(String(i + 1), hx + 5.5, y0 + h - 3);
+  });
+  ctx.textAlign = 'start';
 
   // Cue marker.
   const cx = xOf(deck.cuePoint);
@@ -294,6 +321,16 @@ export function Overview({ engine, deck, accent }: { engine: AudioEngine; deck: 
     const played = x(deck.positionAt(engine.displayTime()));
     ctx.fillStyle = 'rgba(10,10,20,0.55)';
     ctx.fillRect(0, 0, played, height);
+    if (deck.loop) {
+      ctx.fillStyle = 'rgba(88,230,160,0.5)';
+      ctx.fillRect(x(deck.loop.start), 0, Math.max(2, x(deck.loop.end) - x(deck.loop.start)), height);
+    }
+    deck.hotCues.forEach((cue, i) => {
+      if (cue === null) return;
+      ctx.fillStyle = HOT_CUE_COLORS[i];
+      ctx.fillRect(x(cue) - 0.75, 0, 1.5, height);
+      ctx.fillRect(x(cue) - 2.5, 0, 5, 4);
+    });
     ctx.fillStyle = '#ffb547';
     ctx.fillRect(x(deck.cuePoint), 0, 1.5, height);
     ctx.fillStyle = accent;

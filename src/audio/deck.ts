@@ -4,7 +4,8 @@
 // deck-player worklet (player.worklet.ts).
 
 import { beatGrid, nearestBeatTime, type BeatGrid } from './beats';
-import type { PlayerCommand, PlayerEvent } from './player.worklet';
+import type { Loop, PlayerCommand, PlayerEvent } from './player.worklet';
+import { loadHotCues, saveHotCues } from '../library/hotCues';
 import type { Peaks } from './peaks';
 import { analyzeStructure, phraseEntry, type Structure } from './structure';
 import type { TrackAnalysis } from '../types';
@@ -32,6 +33,11 @@ function eqDb(value: number): number {
   return value >= 0 ? value * 6 : value * 26;
 }
 
+export type ActiveLoop = Loop & { beats: number };
+
+// Loop sizes the ½ and ×2 buttons step through, in beats.
+export const LOOP_SIZES = [0.25, 0.5, 1, 2, 4, 8, 16, 32];
+
 export class Deck {
   readonly trim: GainNode;
   readonly low: BiquadFilterNode;
@@ -41,6 +47,10 @@ export class Deck {
   readonly fader: GainNode;
   readonly xfade: GainNode;
   readonly meter: AnalyserNode;
+  // Echo: a send taken before the channel fader, so its repeats ring on
+  // after the track is faded out (an "echo out").
+  readonly echoSend: GainNode;
+  readonly echoDelay: DelayNode;
 
   track: LoadedTrack | null = null;
   playing = false;
@@ -54,6 +64,10 @@ export class Deck {
   filterValue = 0; // -1 (low-pass, muffled) .. 0 (off) .. +1 (high-pass, thin)
   trimValue = 0; // -1..1 => -12..+12 dB
   volume = 0.8; // channel fader 0..1
+  loop: ActiveLoop | null = null;
+  loopBeats = 4; // size the LOOP button sets
+  hotCues: (number | null)[] = loadHotCues('');
+  echoOn = false;
 
   private player: AudioWorkletNode | null = null; // created once the worklet has loaded
   // Fallback when the browser won't run the worklet (a phone on a plain
@@ -88,6 +102,19 @@ export class Deck {
     this.xfade = ctx.createGain();
     this.meter = ctx.createAnalyser();
     this.meter.fftSize = 1024;
+    this.echoSend = ctx.createGain();
+    this.echoSend.gain.value = 0;
+    this.echoDelay = ctx.createDelay(4);
+    this.echoDelay.delayTime.value = 0.5;
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.5;
+    // Each repeat a little thinner and darker, like a tape echo.
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'bandpass';
+    tone.frequency.value = 1500;
+    tone.Q.value = 0.5;
+    const echoReturn = ctx.createGain();
+    echoReturn.gain.value = 0.7;
 
     this.trim
       .connect(this.low)
@@ -98,6 +125,8 @@ export class Deck {
       .connect(this.xfade)
       .connect(output);
     this.fader.connect(this.meter);
+    this.filter.connect(this.echoSend).connect(this.echoDelay).connect(tone).connect(feedback).connect(this.echoDelay);
+    tone.connect(echoReturn).connect(output);
     this.setVolume(this.volume);
   }
 
@@ -138,14 +167,22 @@ export class Deck {
     if (!this.playing) return this.offset;
     // Can be a little before `offset` for the moment between asking to play
     // and the audio starting.
-    return Math.min(this.duration, this.offset + (this.ctx.currentTime - this.startedAt) * this.rate);
+    return Math.min(this.duration, this.wrap(this.offset + (this.ctx.currentTime - this.startedAt) * this.rate));
+  }
+
+  // In a loop: past its end, the track carries on from its start (the audio
+  // thread does exactly the same).
+  private wrap(x: number): number {
+    const l = this.loop;
+    if (!l || x < l.end) return x;
+    return l.start + ((x - l.start) % (l.end - l.start));
   }
 
   // Position at a given context time. The screen uses this with a smoothed
   // clock (see AudioEngine.displayTime) so waveforms move without stutter.
   positionAt(contextTime: number): number {
     if (!this.playing) return this.offset;
-    return Math.max(0, Math.min(this.duration, this.offset + (contextTime - this.startedAt) * this.rate));
+    return Math.max(0, Math.min(this.duration, this.wrap(this.offset + (contextTime - this.startedAt) * this.rate)));
   }
 
   // False if the track's tempo wanders (live drums, old recordings), so a
@@ -167,6 +204,10 @@ export class Deck {
     const channels = Array.from({ length: track.buffer.numberOfChannels }, (_, c) => track.buffer.getChannelData(c).slice());
     this.send({ type: 'load', channels }, channels.map((c) => c.buffer));
     this.finished = false;
+    this.loop = null;
+    this.hotCues = loadHotCues(track.id);
+    this.setEcho(false);
+    this.updateEchoTime();
     // Cue at the start of the first full phrase, which is where DJs start a
     // track so its phrases line up with the one playing.
     this.cuePoint = Math.max(0, phraseEntry(track.structure));
@@ -178,10 +219,12 @@ export class Deck {
     this.onChange();
   }
 
-  play(): void {
+  // `at`: start at that exact context time (Auto starts the next track on
+  // the bar line this way); otherwise as soon as possible.
+  play(at?: number): void {
     if (!this.track || this.playing) return;
     if (this.offset >= this.duration - 0.05) this.offset = 0;
-    this.startSource();
+    this.startSource(at);
     this.playing = true;
     this.onChange();
   }
@@ -217,6 +260,7 @@ export class Deck {
   seek(time: number): void {
     if (!this.track) return;
     const t = Math.max(0, Math.min(this.duration - 0.01, time));
+    if (this.loop && (t < this.loop.start || t >= this.loop.end)) this.setLoopRange(null);
     if (this.playing) {
       // `t` is where the track should be now; playback restarts LEAD later,
       // a little further on.
@@ -237,6 +281,7 @@ export class Deck {
       this.fallback?.playbackRate.setValueAtTime(rate, at);
     }
     this.rate = rate;
+    this.updateEchoTime();
     this.onChange();
   }
 
@@ -251,26 +296,147 @@ export class Deck {
     this.onChange();
   }
 
-  setEq(band: 'low' | 'mid' | 'high', value: number, quiet = false): void {
+  // `when` (context time) makes the change happen at that exact moment,
+  // sharply: the bass swap lands right on the downbeat.
+  setEq(band: 'low' | 'mid' | 'high', value: number, quiet = false, when?: number): void {
     this.eq[band] = value;
-    this[band].gain.setTargetAtTime(eqDb(value), this.ctx.currentTime, 0.01);
+    const param = this[band].gain;
+    if (when !== undefined) {
+      param.cancelScheduledValues(when);
+      param.setTargetAtTime(eqDb(value), when, 0.003);
+    } else {
+      param.setTargetAtTime(eqDb(value), this.ctx.currentTime, 0.01);
+    }
     if (!quiet) this.onChange();
   }
 
-  setFilter(value: number, quiet = false): void {
+  // ---- Loops ----
+
+  // Beat at or before `time`.
+  private beatBefore(time: number): number {
+    const g = this.track!.grid;
+    return g.anchor + Math.floor((time - g.anchor) / g.period + 1e-6) * g.period;
+  }
+
+  // LOOP button: loop `beats` beats from the current beat, or leave the loop.
+  toggleLoop(beats = this.loopBeats): void {
+    if (!this.track) return;
+    if (this.loop) {
+      this.setLoopRange(null);
+      return;
+    }
+    const at = this.ctx.currentTime + LEAD;
+    const here = this.positionAt(at);
+    const start = this.quantize ? this.beatBefore(here) : here;
+    this.loopBeats = beats;
+    this.setLoopRange({ start, end: start + beats * this.track.grid.period, beats });
+  }
+
+  // ½ and ×2: change the loop size (and the loop playing, keeping its start).
+  resizeLoop(factor: 0.5 | 2): void {
+    const i = LOOP_SIZES.indexOf(this.loopBeats);
+    const next = LOOP_SIZES[Math.max(0, Math.min(LOOP_SIZES.length - 1, (i < 0 ? 4 : i) + (factor === 2 ? 1 : -1)))];
+    this.loopBeats = next;
+    if (this.loop && this.track) {
+      this.setLoopRange({ start: this.loop.start, end: this.loop.start + next * this.track.grid.period, beats: next });
+    } else {
+      this.onChange();
+    }
+  }
+
+  // Loop between two track times, from now on; null to leave the loop and
+  // play on from wherever it is.
+  setLoopRange(loop: ActiveLoop | null): void {
+    if (!this.track) return;
+    if (this.playing) {
+      const at = this.ctx.currentTime + LEAD;
+      let pos = this.positionAt(at);
+      // Shrunk past where it's playing: jump back into the new, shorter loop.
+      if (loop && pos >= loop.end) pos = loop.start + ((pos - loop.start) % (loop.end - loop.start));
+      this.offset = pos;
+      this.startedAt = at;
+      this.loop = loop;
+      this.send({ type: 'loop', at, loop: loop && { start: loop.start, end: loop.end } });
+      const src = this.fallback;
+      if (src) {
+        if (loop) {
+          src.loopStart = loop.start;
+          src.loopEnd = loop.end;
+        }
+        src.loop = !!loop;
+      }
+    } else {
+      this.loop = loop;
+    }
+    this.onChange();
+  }
+
+  // ---- Hot cues ----
+
+  // Store a hot cue here (on the beat, with quantize on).
+  setHotCue(i: number, time = this.position): void {
+    if (!this.track) return;
+    const t = this.quantize ? nearestBeatTime(this.track.grid, time) : time;
+    this.hotCues = this.hotCues.map((c, k) => (k === i ? Math.max(0, Math.min(this.duration - 0.05, t)) : c));
+    saveHotCues(this.track.id, this.hotCues);
+    this.onChange();
+  }
+
+  clearHotCue(i: number): void {
+    if (!this.track) return;
+    this.hotCues = this.hotCues.map((c, k) => (k === i ? null : c));
+    saveHotCues(this.track.id, this.hotCues);
+    this.onChange();
+  }
+
+  // Where to jump for hot cue `i`. With quantize on and the track playing,
+  // it keeps the same place within the beat, so the beat carries on without
+  // a stumble (and a synced deck stays in sync).
+  hotCueTarget(i: number): number | null {
+    const cue = this.hotCues[i];
+    if (cue === null || cue === undefined || !this.track) return null;
+    if (!this.playing || !this.quantize) return cue;
+    const here = this.position;
+    return cue + (here - this.beatBefore(here));
+  }
+
+  // ---- Echo ----
+
+  setEcho(on: boolean, when?: number): void {
+    this.echoOn = on;
+    const t = when ?? this.ctx.currentTime;
+    this.echoSend.gain.cancelScheduledValues(t);
+    this.echoSend.gain.setTargetAtTime(on ? 1 : 0, t, 0.005);
+    this.onChange();
+  }
+
+  // Repeats once a beat, at the tempo playing.
+  private updateEchoTime(): void {
+    if (!this.track) return;
+    const beat = this.track.grid.period / this.rate;
+    this.echoDelay.delayTime.setTargetAtTime(Math.min(3.9, beat), this.ctx.currentTime, 0.05);
+  }
+
+  setFilter(value: number, quiet = false, when?: number): void {
     this.filterValue = value;
-    const t = this.ctx.currentTime;
+    const t = when ?? this.ctx.currentTime;
+    const tau = when === undefined ? 0.01 : 0.003;
+    const freq = this.filter.frequency;
+    if (when !== undefined) freq.cancelScheduledValues(t);
+    // The filter type can't be scheduled; it switches when the knob crosses
+    // the middle, where the filter is wide open and the switch is silent.
     if (value < -0.02) {
       this.filter.type = 'lowpass';
       // 20 kHz down to about 150 Hz.
-      this.filter.frequency.setTargetAtTime(20000 * Math.pow(150 / 20000, -value), t, 0.01);
+      freq.setTargetAtTime(20000 * Math.pow(150 / 20000, -value), t, tau);
     } else if (value > 0.02) {
       this.filter.type = 'highpass';
       // 20 Hz up to about 6 kHz.
-      this.filter.frequency.setTargetAtTime(20 * Math.pow(6000 / 20, value), t, 0.01);
+      freq.setTargetAtTime(20 * Math.pow(6000 / 20, value), t, tau);
+    } else if (this.filter.type === 'highpass') {
+      freq.setTargetAtTime(10, t, tau);
     } else {
-      this.filter.type = 'lowpass';
-      this.filter.frequency.setTargetAtTime(22000, t, 0.01);
+      freq.setTargetAtTime(22000, t, tau);
     }
     if (!quiet) this.onChange();
   }
@@ -292,19 +458,25 @@ export class Deck {
     return this.track ? this.track.grid : null;
   }
 
-  private startSource(): void {
+  private startSource(when?: number): void {
     if (!this.track) return;
-    const at = this.ctx.currentTime + LEAD;
+    const at = Math.max(this.ctx.currentTime + LEAD, when ?? 0);
     this.startedAt = at;
     this.playId++;
     if (this.player) {
-      this.send({ type: 'play', at, position: this.offset, rate: this.rate, keyLock: this.keyLock, id: this.playId });
+      const loop = this.loop && { start: this.loop.start, end: this.loop.end };
+      this.send({ type: 'play', at, position: this.offset, rate: this.rate, keyLock: this.keyLock, id: this.playId, loop });
       return;
     }
     this.stopFallback(at);
     const src = this.ctx.createBufferSource();
     src.buffer = this.track.buffer;
     src.playbackRate.value = this.rate;
+    if (this.loop) {
+      src.loop = true;
+      src.loopStart = this.loop.start;
+      src.loopEnd = this.loop.end;
+    }
     src.connect(this.trim);
     const id = this.playId;
     src.onended = () => {
@@ -346,5 +518,5 @@ export function makeLoadedTrack(
 ): LoadedTrack {
   const grid = analysis.grid ?? beatGrid(analysis.bpm, analysis.beats);
   const downbeat = analysis.downbeat ?? analysis.beats.find((b) => b >= 0) ?? grid.anchor;
-  return { id, title, analysis, buffer, peaks, grid, structure: analyzeStructure(peaks, grid, downbeat) };
+  return { id, title, analysis, buffer, peaks, grid, structure: analyzeStructure(peaks, grid, downbeat, analysis.lead) };
 }

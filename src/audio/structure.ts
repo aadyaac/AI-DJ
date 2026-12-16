@@ -5,6 +5,7 @@
 
 import { nearestBeatTime, type BeatGrid } from './beats';
 import { PEAKS_PER_SECOND, type Peaks } from './peaks';
+import { LEAD_RATE } from '../analysis/vocals';
 
 export const BEATS_PER_BAR = 4;
 export const PHRASE_BARS = 8;
@@ -28,6 +29,22 @@ export interface Structure {
   sections: Section[];
   introBars: number; // low-energy bars at the start (0 if it starts at full energy)
   outroBars: number; // low-energy bars at the end
+  // Vocals or lead melody per bar, 0..1 (empty if the analysis predates it).
+  lead: number[];
+}
+
+// Average of the vocal/lead activity (LEAD_RATE values a second) per bar.
+function barLead(lead: number[] | undefined, firstDownbeat: number, barDuration: number, bars: number): number[] {
+  if (!lead?.length) return [];
+  const out: number[] = [];
+  for (let b = 0; b < bars; b++) {
+    const i0 = Math.max(0, Math.floor((firstDownbeat + b * barDuration) * LEAD_RATE));
+    const i1 = Math.min(lead.length, Math.max(i0 + 1, Math.floor((firstDownbeat + (b + 1) * barDuration) * LEAD_RATE)));
+    let sum = 0;
+    for (let i = i0; i < i1; i++) sum += lead[i];
+    out.push(i1 > i0 ? sum / (i1 - i0) : 0);
+  }
+  return out;
 }
 
 export function barTime(s: Structure, bar: number): number {
@@ -82,7 +99,7 @@ export function findPhraseStart(intensity: number[]): number {
 
 // `downbeat` is the time of any "one" of the bar; bar 0 is the earliest bar
 // that starts at or after the beginning of the track.
-export function analyzeStructure(peaks: Peaks, grid: BeatGrid, downbeat: number): Structure {
+export function analyzeStructure(peaks: Peaks, grid: BeatGrid, downbeat: number, lead?: number[]): Structure {
   const barDuration = grid.period * BEATS_PER_BAR;
   const snapped = nearestBeatTime(grid, Math.max(0, downbeat));
   // A bar that starts a hair before the track does (a few ms) still counts as bar 0.
@@ -106,7 +123,17 @@ export function analyzeStructure(peaks: Peaks, grid: BeatGrid, downbeat: number)
     phrases.push({ start, end, level: slice.reduce((a, b) => a + b, 0) / Math.max(1, slice.length) });
   });
 
-  const empty: Structure = { firstDownbeat, barDuration, bars, phraseStart, intensity, sections: [], introBars: 0, outroBars: 0 };
+  const empty: Structure = {
+    firstDownbeat,
+    barDuration,
+    bars,
+    phraseStart,
+    intensity,
+    sections: [],
+    introBars: 0,
+    outroBars: 0,
+    lead: barLead(lead, firstDownbeat, barDuration, bars),
+  };
   if (!phrases.length) return empty;
 
   const levels = phrases.map((p) => p.level);
@@ -140,13 +167,19 @@ export function analyzeStructure(peaks: Peaks, grid: BeatGrid, downbeat: number)
 
 // How the next track comes in:
 //   long:  both tracks have quiet DJ-style ends (outro, intro): a long,
-//          slow blend over them, swapping the bass halfway
+//          slow blend over them, swapping the bass on a phrase boundary
 //   short: one or both start or end at full energy (most pop and hip-hop):
 //          a short blend, so two vocals or basslines never play over each
 //          other for long
-//   cut:   the tempos are too far apart to sync, or a tempo wanders: filter
-//          the old track out over two bars and drop the new one on the bar
-export type BlendStyle = 'long' | 'short' | 'cut';
+//   build: the next track is much more energetic: it comes in thin (high-
+//          pass filtered) and builds, then everything swaps on the downbeat
+//          like a drop
+//   loop:  the old track's vocals would run into the new one's: it loops a
+//          bar without vocals while the new track comes in over it
+//   echo:  the old track echoes out on its last beat and the new one drops
+//          on the bar: for tempos too far apart to sync (with a filter
+//          sweep first), or vocals that can't be kept apart any other way
+export type BlendStyle = 'long' | 'short' | 'build' | 'loop' | 'echo';
 
 export interface TransitionPlan {
   mixOutBar: number; // bar of the outgoing track where the incoming one starts
@@ -155,6 +188,12 @@ export interface TransitionPlan {
   bassSwapBar: number; // bars into the blend to swap the bass
   incomingStart: number; // incoming track time to start from (its first phrase)
   style: BlendStyle;
+  synced: boolean; // false: the tempos can't be matched, the new track plays at its own speed
+  // Both tracks have vocals in the blend: the new track's mids (where
+  // vocals sit) stay down until the swap, then the two swap sharply.
+  midSwap: boolean;
+  loopBar: number | null; // 'loop': the outgoing bar to repeat (mixOutBar is the bar after it)
+  why: string; // the reason for the style, in a few words
 }
 
 // Bars to filter the old track out over before a cut.
@@ -172,43 +211,112 @@ export function phraseEntry(s: Pick<Structure, 'phraseStart' | 'firstDownbeat' |
   return s.firstDownbeat + (s.phraseStart ?? 0) * s.barDuration;
 }
 
+type Incoming = Pick<Structure, 'introBars' | 'firstDownbeat' | 'phraseStart' | 'barDuration'> & { lead?: number[] };
+
+// How much two tracks' vocals overlap over a blend: the average, bar by bar,
+// of both being active at once (0 = never, 1 = both singing all the way).
+export function vocalClash(outLead: number[], from: number, inLead: number[], entry: number, bars: number): number {
+  if (!outLead.length || !inLead.length || bars <= 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < bars; i++) sum += (outLead[from + i] ?? 0) * (inLead[entry + i] ?? 0);
+  return sum / bars;
+}
+
+const CLASH = 0.12; // above this, two vocals would be heard over each other
+const QUIET = 0.3; // a bar with lead below this has no vocals to speak of
+
 // When and how to mix from `outgoing` into `incoming`. With no incoming
 // track yet, it assumes a 16-bar blend.
 export function planTransition(
   outgoing: Structure,
-  incoming: Pick<Structure, 'introBars' | 'firstDownbeat' | 'phraseStart' | 'barDuration'> | null,
-  options: { cut?: boolean } = {},
+  incoming: Incoming | null,
+  options: { cut?: boolean; energyUp?: boolean } = {},
 ): TransitionPlan | null {
   if (outgoing.bars < PHRASE_BARS) return null;
   const o = outgoing.phraseStart ?? 0;
   const hasOutro = outgoing.outroBars >= PHRASE_BARS;
   const hasIntro = incoming ? incoming.introBars >= PHRASE_BARS : true;
-  const style: BlendStyle = options.cut ? 'cut' : hasOutro && hasIntro ? 'long' : 'short';
+  const entry = incoming?.phraseStart ?? 0;
+  const outLead = outgoing.lead ?? [];
+  const inLead = incoming?.lead ?? [];
 
+  const make = (style: BlendStyle, mixOutBar: number, bars: number, why: string, extra: Partial<TransitionPlan> = {}): TransitionPlan => {
+    const b = Math.max(style === 'echo' ? 0.25 : 1, Math.min(bars, outgoing.bars - mixOutBar));
+    const midSwap = (style === 'long' || style === 'short' || style === 'build') && vocalClash(outLead, mixOutBar, inLead, entry, b) > 0.03;
+    return {
+      mixOutBar,
+      mixOutTime: barTime(outgoing, mixOutBar),
+      bars: b,
+      bassSwapBar: style === 'echo' ? 0 : style === 'build' ? b : Math.max(1, Math.round(b / 2)),
+      incomingStart: incoming ? phraseEntry(incoming) : 0,
+      style,
+      synced: !options.cut,
+      midSwap,
+      loopBar: null,
+      why,
+      ...extra,
+    };
+  };
+
+  // Where to mix out for a blend of `bars`: where the outro starts; with no
+  // outro, on the last phrase boundary that leaves room for the blend and a
+  // little to spare (cutting the very end of a song is normal; running out
+  // of song mid-blend isn't).
+  const mixOutFor = (bars: number): number => {
+    if (hasOutro) return outgoing.bars - outgoing.outroBars;
+    const latest = outgoing.bars - Math.max(bars, 4) - 8;
+    const bar = o + Math.floor((latest - o) / PHRASE_BARS) * PHRASE_BARS;
+    return bar < o ? Math.max(0, outgoing.bars - bars - 4) : bar;
+  };
+
+  if (options.cut) {
+    return make('echo', mixOutFor(4), 0.25, 'the tempos are too far apart to blend');
+  }
+
+  // The usual choice from the tracks' shapes.
+  let style: BlendStyle = hasOutro && hasIntro ? 'long' : 'short';
   let bars: number;
-  if (style === 'cut') bars = 1;
-  else if (style === 'short') bars = hasOutro || hasIntro ? 8 : 4;
+  if (style === 'short') bars = hasOutro || hasIntro ? 8 : 4;
   else bars = Math.min(32, outgoing.outroBars, incoming ? Math.max(PHRASE_BARS, incoming.introBars) : 16);
   if (bars >= PHRASE_BARS) bars = Math.floor(bars / PHRASE_BARS) * PHRASE_BARS;
+  let why = style === 'long' ? 'both tracks have long, quiet ends' : 'one of the tracks starts or ends at full energy';
 
-  // Mix out where the outro starts; with no outro, on the last phrase
-  // boundary that leaves room for the blend and a little to spare (cutting
-  // the very end of a song is normal; running out of song mid-blend isn't).
-  let mixOutBar: number;
-  if (hasOutro) {
-    mixOutBar = outgoing.bars - outgoing.outroBars;
-  } else {
-    const latest = outgoing.bars - Math.max(bars, 4) - 8;
-    mixOutBar = o + Math.floor((latest - o) / PHRASE_BARS) * PHRASE_BARS;
-    if (mixOutBar < o) mixOutBar = Math.max(0, outgoing.bars - bars - 4);
+  // A big step up in energy: build into it and drop it on the downbeat.
+  if (options.energyUp && incoming && incoming.introBars >= PHRASE_BARS) {
+    style = 'build';
+    bars = Math.min(16, Math.floor(incoming.introBars / PHRASE_BARS) * PHRASE_BARS);
+    why = 'the next track is much more energetic';
   }
-  bars = Math.max(1, Math.min(bars, outgoing.bars - mixOutBar));
-  return {
-    mixOutBar,
-    mixOutTime: barTime(outgoing, mixOutBar),
-    bars,
-    bassSwapBar: style === 'cut' ? 0 : Math.max(1, Math.round(bars / 2)),
-    incomingStart: incoming ? phraseEntry(incoming) : 0,
-    style,
-  };
+  const mixOut = mixOutFor(bars);
+  if (!incoming || vocalClash(outLead, mixOut, inLead, entry, bars) <= CLASH) return make(style, mixOut, bars, why);
+
+  // The vocals would clash. Try a shorter blend, or mixing a phrase earlier
+  // or later, before anything more drastic.
+  const options2: { bar: number; bars: number; cost: number }[] = [];
+  for (const shift of [0, -PHRASE_BARS, PHRASE_BARS, -2 * PHRASE_BARS]) {
+    for (let b = bars; b >= 4; b = b > PHRASE_BARS ? b - PHRASE_BARS : b / 2) {
+      const bar = mixOut + shift;
+      if (bar < o || bar + b > outgoing.bars) continue;
+      const clash = vocalClash(outLead, bar, inLead, entry, b);
+      if (clash <= CLASH) options2.push({ bar, bars: b, cost: Math.abs(shift) / PHRASE_BARS + (bars - b) / bars + clash });
+    }
+  }
+  options2.sort((a, b) => a.cost - b.cost);
+  if (options2.length) {
+    const best = options2[0];
+    const s2: BlendStyle = style === 'build' ? 'build' : best.bars >= 16 ? 'long' : 'short';
+    return make(s2, best.bar, best.bars, 'kept short or moved so the vocals don\'t overlap');
+  }
+
+  // Loop a bar of the old track that has no vocals (the most recent one in
+  // the phrase before the mix point), and bring the new track in over it.
+  for (let bar = mixOut - 1; bar >= Math.max(o, mixOut - PHRASE_BARS); bar--) {
+    if ((outLead[bar] ?? 1) < QUIET && (outgoing.intensity[bar] ?? 0) > 0.3) {
+      const b = Math.min(8, Math.max(4, bars));
+      return make('loop', bar + 1, b, 'the vocals would overlap, so the old track loops a bar without vocals', { loopBar: bar });
+    }
+  }
+
+  // Nothing else keeps the vocals apart: echo out and drop the new track.
+  return make('echo', mixOut, 0.25, 'both tracks have vocals all the way through');
 }

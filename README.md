@@ -51,10 +51,15 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Bars and phrases:** it finds the "one" of each bar (where chords and bass notes change) and where the 8-bar phrases start, even when a song opens with a few bars of lead-in. Tracks start on their first full phrase, so the two tracks' phrases line up.
 - **Song sections:** each track is split into phrases and labelled **INTRO**, **DROP**, **BREAK** and **OUTRO** from its loudness and bass. The sections show as colored bands on the waveforms.
 - **Mix-out point:** the app picks where to start the next track and marks it with **MIX ▶** on the waveforms.
-- **Three kinds of transition**, picked per pair of tracks:
-  - **long blend** (8–32 bars) when both tracks have quiet DJ-style ends: crossfade over the outro and intro, swapping the bass halfway
-  - **quick blend** (4–8 bars) when either starts or ends at full energy, like most pop and hip-hop: the new track's vocals and melody come in gradually, so two vocals never fight for long
-  - **filter cut** when the tempos are more than 6% apart, or a tempo wanders (live drums): the old track is filtered out over two bars and the new one drops in on the bar
+- **Vocals stay apart:** analysis finds where each track has vocals or a lead melody (bar by bar), and the planner avoids two vocals over each other.
+- **Five kinds of transition**, picked per pair of tracks:
+  - **long blend** (8–32 bars) when both tracks have quiet DJ-style ends: crossfade over the outro and intro
+  - **quick blend** (4–8 bars) when either starts or ends at full energy, like most pop and hip-hop: the new track's mids come in gradually
+  - **build** into a much more energetic track: the new track comes in thin and filtered with no bass, builds, and drops on the downbeat with a sharp bass swap and crossfader slam
+  - **loop out** when the vocals would overlap: the old track loops a bar without vocals while the new one comes in over it
+  - **echo out** when nothing else keeps the vocals apart, or the tempos are more than 6% apart (or wander, like live drums): the old track's last beat echoes out and the new one drops in on the bar
+  - before giving up on a blend because of vocals, it tries a shorter one, or mixing a phrase earlier or later
+- **Sharp bass swap:** the bass (and, when both tracks have vocals in the blend, the mids too) swaps on the exact downbeat rather than over a few seconds, so two basslines never play at once.
 - **Coach banner** under the waveforms:
   - "Start Deck 2 in 12 bars", with the time left
   - a 4-3-2-1 beat countdown in the last bar, then **GO**
@@ -84,8 +89,24 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Beat counter** showing where each deck is in the 4-beat bar.
 - **Mixer:** trim (set automatically on load), 3-band EQ (HI, MID, LOW; turn LOW all the way down to cut the bass), a FILTER knob (left muffles, right thins out), channel faders, level meters, a crossfader and master volume.
 - **Keyboard:** Z = cue, X = play for deck 1; N = cue, M = play for deck 2.
-- **Quantize (Q):** cue points snap to the nearest beat.
+- **Quantize (Q):** cue points, hot cues and loops snap to the beat.
+- **Hot cues:** four pads per deck. Tap an empty pad to store the spot, tap it again to jump there (on the beat, so a playing deck stays in time). Hold it, shift-click or right-click to clear it. They're saved per track and show as numbered flags on the waveforms.
+- **Loops:** LOOP repeats 4 beats from the current beat (shown in green on the waveforms); ½ and ×2 change the size from ¼ to 32 beats, also while it loops.
+- **Echo:** a beat-timed echo that keeps ringing after you fade the deck out, for quick exits.
 - **Key lock (KEY):** changing a deck's tempo keeps its pitch, like "master tempo" on a CDJ, so a track sped up 5% to match the other doesn't sound higher. It's on by default. Turn it off for the vinyl sound, where speeding up raises the pitch.
+
+### Record your mix
+- **REC** in the top bar records what comes out of the master (after the limiter), with a running timer and file size. Stop it to **Download** the file and **Copy tracklist** (track names with start times, ready for a SoundCloud description).
+- **Formats:** **WAV** (full quality, about 10 MB a minute; the best for SoundCloud, and the default on computers) or **Small** (compressed: .m4a on Safari and Chrome where supported, otherwise .webm; about 2 MB a minute; the default on phones).
+- **CLIP** saves the last 60 seconds as a WAV at any time, even when not recording. Handy for sending someone a transition that sounded off.
+- The page warns you before you close it while recording.
+
+### DJ controller
+- **Plug in a MIDI controller** (Pioneer DDJ, Numark, Hercules, Traktor and others) with USB and press **CTRL** in the top bar, then **Connect controller**. Works in Chrome and Edge on a computer, and Chrome on Android. Safari and iPhones don't support MIDI controllers.
+- **Learn:** press Learn next to a control (play, cue, sync, key lock, hot cues, loops, echo, jog wheel, tempo fader, trim, EQ, filter, channel faders, crossfader, master, Auto, record, clip), then press or move the matching part of the controller. ⇅ reverses a fader or wheel.
+- **Jog wheels:** turning one while the deck plays nudges it faster or slower for a moment, to line up the beats by hand; while stopped it moves through the track. Both common ways wheels send their movement are detected by themselves.
+- **Mixxx mappings:** [Mixxx](https://mixxx.org), the free DJ app, has mapping files for hundreds of controllers. **Import Mixxx mapping** takes the controls that are mapped directly in one (`.midi.xml`). Many controllers do some controls in Mixxx scripts, which can't be imported: map those with Learn.
+- Mappings are saved in the browser for each controller, and it reconnects by itself next time.
 
 ### Library
 - **Add songs** by dragging them in or choosing files (MP3, WAV, M4A/AAC, FLAC, OGG).
@@ -117,6 +138,9 @@ A web app for DJing with your own music, with AI that helps pick and mix tracks.
 - **Storage:** files and results are saved in IndexedDB, the browser's built-in database.
 - **Playback:** each deck plays through the Web Audio API: trim, 3-band EQ, filter, channel fader, crossfader (equal-power curve), master, then a limiter so two loud tracks together don't distort.
 - **Key lock:** `src/audio/stretch.ts` is a time-stretcher using WSOLA (waveform-similarity overlap-add). It cuts the track into overlapping 46 ms slices and takes them from the track faster or slower than it writes them out. Each slice is moved by up to 6 ms to where it best continues the previous one, so they join smoothly. At normal speed the audio comes out unchanged. It runs on the audio thread in an AudioWorklet (`src/audio/player.worklet.ts`), and every play, tempo and key lock change is scheduled for an exact sample, so synced decks stay within about a millisecond of each other. It uses about 1% of a laptop CPU core per deck. It has tests for unchanged pitch, speed, drum-hit timing (within 2 ms) and exact playback at normal speed.
+- **Vocal detection:** `src/analysis/vocals.ts` separates the sustained, pitched part of the sound from the drums (harmonic/percussive separation by median filtering), then measures how much the 300–3400 Hz harmonic part moves in pitch and level, which singing and lead lines do and pads and bass don't. It gives a 0–1 score four times a second, with tests on a synthetic song with and without a singer.
+- **Recording:** `src/audio/tap.worklet.ts` sits on the master output on the audio thread. It always keeps the last 90 seconds (for CLIP) and, while recording WAV, sends the mix to the page a second at a time; `src/audio/recorder.ts` writes the WAV file (`src/audio/wav.ts`) or uses the browser's MediaRecorder for the compressed format.
+- **Controllers:** `src/midi/mapping.ts` reads MIDI messages, learns and stores mappings, decodes jog wheels and imports Mixxx files (with tests); `src/midi/controller.ts` connects it to Web MIDI and the decks.
 - **Song structure:** `src/audio/structure.ts` rates every bar's intensity (loudness plus bass), averages it per 8-bar phrase, labels the quiet and loud parts, and plans the transition: when to start, how many bars to blend (8 to 32, as long as the outro and the next intro allow) and when to swap the bass. `src/audio/coach.ts` turns that into the coach's instructions. Both have tests.
 - **Beat-matching:** `src/audio/beats.ts` fits a steady beat grid to the detected beats, then works out the playback rate and the position nudge that put one deck's beats on the other's (with tests).
 - **Waveform colors:** each 10 ms of audio is colored by its zero-crossing rate, a cheap measure of how bright the sound is.
@@ -221,6 +245,9 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 - **Beat grids assume a steady tempo.** Songs whose tempo wanders (live drums) are spotted and cut over instead of blended, since they can't stay in sync.
 - **Finding bar 1 is a best guess** from where chords and bass notes change. On some songs it can be a beat off, which shifts the section markers.
 - **Section labels are a guess from loudness and bass,** so a quiet verse can be called a break. The mix-out point is usually still sensible.
+- **Vocal detection is a guess too.** Strong lead synths count as vocals, and very quiet vocals under loud drums can be missed.
+- **Controllers:** the controller's lights don't follow the app yet, there are no SHIFT layers, and jog wheels nudge and move through the track but don’t scratch.
+- **Recording long WAV mixes on a phone** can run out of memory, which is why phones record the compressed format by default.
 
 ## Roadmap
 
@@ -231,6 +258,8 @@ On the generated test songs, tempo is detected to within 0.01 BPM and the key co
 5. ~~Planner mode: plan sets from Spotify or Apple Music playlists and save them back~~
 6. ~~Key lock: tempo changes without pitch changes~~
 7. ~~Phone app: touch layout, screen stays on, Add to Home Screen~~
+8. ~~Smarter transitions: vocal detection, build-ups, loop and echo outs, sharp bass swaps~~
+9. ~~Hot cues, loops and echo; record the mix; DJ controller support~~
 
 **Why only your own files for mixing:** Spotify streams in DJ software like rekordbox through business partnerships. Its public developer tools, and Apple Music's, don't give other apps access to the audio itself, which mixing needs. Planner mode plans sets from those libraries, and the songs play in Spotify or Apple Music.
 

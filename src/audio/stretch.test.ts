@@ -124,3 +124,62 @@ describe('Stretcher', () => {
     expect(blocks).toBeLessThan(180);
   });
 });
+
+describe('Stretcher loops', () => {
+  // A ramp makes the position easy to read back from the audio itself.
+  const ramp = () => Float32Array.from({ length: SR * 4 }, (_, i) => i / (SR * 4));
+
+  it('repeats the loop exactly without key lock', () => {
+    const s = new Stretcher([ramp()]);
+    s.start(SR * 0.5, 1, false);
+    s.setLoop({ start: SR * 0.5, end: SR * 1 });
+    const out = renderAll(s, SR * 2);
+    // Every half second the audio starts over from 0.5 s.
+    for (const t of [0.25, 0.75, 1.25, 1.75]) {
+      const expected = (0.5 + (t % 0.5)) / 4;
+      expect(out[Math.round(t * SR)]).toBeCloseTo(expected, 3);
+    }
+    expect(s.position / SR).toBeGreaterThanOrEqual(0.5);
+    expect(s.position / SR).toBeLessThan(1);
+  });
+
+  it('keeps looping in time with key lock on and a tempo change', () => {
+    // Clicks every 0.5 s; loop one second (two clicks) at 3% faster.
+    const input = new Float32Array(SR * 6);
+    for (let t = 0.25; t < 6; t += 0.5) {
+      const at = Math.round(t * SR);
+      for (let i = 0; i < 300; i++) input[at + i] = Math.exp(-i / 50) * Math.sin(i * 0.4);
+    }
+    const rate = 1.03;
+    const s = new Stretcher([input]);
+    s.start(SR * 1, rate, true);
+    s.setLoop({ start: SR * 1, end: SR * 2 });
+    const seconds = 4;
+    const out = renderAll(s, SR * seconds);
+    // Clicks keep coming every 0.5 s of track time, i.e. every 0.5/rate s.
+    for (let k = 0; k < 7; k++) {
+      const expected = Math.round(((0.25 + k * 0.5) / rate) * SR);
+      let peak = 0;
+      let where = 0;
+      for (let i = expected - 600; i < expected + 600; i++) {
+        if (Math.abs(out[i]) > peak) {
+          peak = Math.abs(out[i]);
+          where = i;
+        }
+      }
+      expect(peak).toBeGreaterThan(0.3);
+      expect(Math.abs(where - expected) / SR).toBeLessThan(0.003);
+    }
+  });
+
+  it('carries on from where it is when the loop is turned off', () => {
+    const s = new Stretcher([ramp()]);
+    s.start(SR * 0.5, 1, false);
+    s.setLoop({ start: SR * 0.5, end: SR * 1 });
+    renderAll(s, SR * 1.2); // 0.5 + 1.2 wraps to 0.7
+    expect(s.position / SR).toBeCloseTo(0.7, 3);
+    s.setLoop(null);
+    renderAll(s, SR * 1);
+    expect(s.position / SR).toBeCloseTo(1.7, 3);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeStructure, findPhraseStart, planTransition, type Structure } from './structure';
+import { analyzeStructure, findPhraseStart, planTransition, vocalClash, type Structure } from './structure';
 import { PEAKS_PER_SECOND, type Peaks } from './peaks';
 
 // Builds waveform data for a 120 BPM track (2 s per bar) from a list of
@@ -77,7 +77,7 @@ describe('analyzeStructure', () => {
 });
 
 function structure(bars: number, introBars: number, outroBars: number, phraseStart = 0): Structure {
-  return { firstDownbeat: 0.5, barDuration: 2, bars, phraseStart, intensity: [], sections: [], introBars, outroBars };
+  return { firstDownbeat: 0.5, barDuration: 2, bars, phraseStart, intensity: [], lead: [], sections: [], introBars, outroBars };
 }
 
 describe('planTransition', () => {
@@ -118,12 +118,87 @@ describe('planTransition', () => {
 
   it('cuts when asked to', () => {
     const p = planTransition(structure(112, 16, 16), structure(100, 16, 16), { cut: true })!;
-    expect(p.style).toBe('cut');
-    expect(p.bars).toBe(1);
+    expect(p.style).toBe('echo');
+    expect(p.synced).toBe(false);
+    expect(p.bars).toBe(0.25);
   });
 
   it('caps long blends at 32 bars', () => {
     const p = planTransition(structure(200, 16, 64), structure(200, 64, 16))!;
     expect(p.bars).toBe(32);
+  });
+});
+
+function withLead(s: Structure, lead: number[], intensity?: number[]): Structure {
+  return { ...s, lead, intensity: intensity ?? new Array(s.bars).fill(0.8) };
+}
+const sing = (bars: number, from: number, to: number) => Array.from({ length: bars }, (_, i) => (i >= from && i < to ? 1 : 0));
+
+describe('vocalClash', () => {
+  it('is the share of the blend where both tracks have vocals', () => {
+    expect(vocalClash([1, 1, 1, 1], 0, [1, 0, 1, 0], 0, 4)).toBeCloseTo(0.5);
+    expect(vocalClash([1, 1, 1, 1], 2, [0, 0, 1, 1], 0, 2)).toBe(0);
+    expect(vocalClash([], 0, [1], 0, 4)).toBe(0);
+  });
+});
+
+describe('planTransition with vocals', () => {
+  it('keeps the usual blend when only one track sings', () => {
+    const out = withLead(structure(112, 16, 32), sing(112, 0, 112));
+    const inc = withLead(structure(100, 16, 16), sing(100, 0, 0));
+    const p = planTransition(out, inc)!;
+    expect(p.style).toBe('long');
+    expect(p.midSwap).toBe(false);
+  });
+
+  it('shortens or moves the blend so the vocals do not overlap', () => {
+    // The old track sings until bar 88; the new one starts singing at bar 8.
+    const out = withLead(structure(112, 16, 32), sing(112, 0, 88));
+    const inc = withLead(structure(100, 16, 16), sing(100, 8, 100));
+    const p = planTransition(out, inc)!;
+    expect(vocalClash(out.lead, p.mixOutBar, inc.lead, 0, p.bars)).toBeLessThanOrEqual(0.12);
+    expect(['long', 'short']).toContain(p.style);
+  });
+
+  it('loops a bar without vocals when the vocals would overlap anyway', () => {
+    // Both sing everywhere except the old track's bars 76-77.
+    const lead = sing(112, 0, 112);
+    lead[76] = 0;
+    lead[77] = 0;
+    const out = withLead(structure(112, 16, 32), lead);
+    const inc = withLead(structure(100, 16, 16), sing(100, 0, 100));
+    const p = planTransition(out, inc)!;
+    expect(p.style).toBe('loop');
+    expect(p.loopBar).toBe(77);
+    expect(p.mixOutBar).toBe(78);
+  });
+
+  it('echoes out when nothing keeps the vocals apart', () => {
+    const out = withLead(structure(112, 16, 32), sing(112, 0, 112));
+    const inc = withLead(structure(100, 16, 16), sing(100, 0, 100));
+    const p = planTransition(out, inc)!;
+    expect(p.style).toBe('echo');
+    expect(p.synced).toBe(true);
+  });
+
+  it('swaps the mids sharply when a little overlap is left', () => {
+    const out = withLead(structure(112, 16, 32), sing(112, 0, 82));
+    const inc = withLead(structure(100, 16, 16), sing(100, 0, 0).map((_, i) => (i === 1 ? 1 : 0)));
+    const p = planTransition(out, inc)!;
+    expect(p.style).toBe('long');
+    expect(p.midSwap).toBe(true);
+  });
+});
+
+describe('planTransition into a bigger track', () => {
+  it('builds up and drops on the downbeat', () => {
+    const p = planTransition(structure(112, 16, 32), structure(100, 32, 16), { energyUp: true })!;
+    expect(p.style).toBe('build');
+    expect(p.bars).toBe(16);
+    expect(p.bassSwapBar).toBe(16);
+  });
+  it('blends normally when the next track has no intro to build with', () => {
+    const p = planTransition(structure(112, 16, 32), structure(100, 0, 16), { energyUp: true })!;
+    expect(p.style).toBe('short');
   });
 });

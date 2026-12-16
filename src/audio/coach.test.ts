@@ -9,6 +9,7 @@ const s: Structure = {
   bars: 112,
   phraseStart: 0,
   intensity: [],
+  lead: [],
   sections: [],
   introBars: 16,
   outroBars: 16,
@@ -83,7 +84,7 @@ describe('coach', () => {
 });
 
 describe('mixTarget', () => {
-  const plan = { mixOutBar: 96, mixOutTime: 192, bars: 16, bassSwapBar: 8, incomingStart: 0, style: 'long' as const };
+  const plan = { mixOutBar: 96, mixOutTime: 192, bars: 16, bassSwapBar: 8, incomingStart: 0, style: 'long' as const, synced: true, midSwap: false, loopBar: null, why: '' };
   it('uses the planned bar until a bar after it', () => {
     expect(mixTarget(s, plan, 50)).toBe(96);
     expect(mixTarget(s, plan, 96.9)).toBe(96);
@@ -94,7 +95,7 @@ describe('mixTarget', () => {
     expect(mixTarget(s, plan, 111.5)).toBeNull();
   });
   it('warns two bars early for a cut', () => {
-    const cut = { ...plan, bars: 1, style: 'cut' as const };
+    const cut = { ...plan, bars: 0.25, style: 'echo' as const, synced: false };
     expect(mixTarget(s, cut, 94.5)).toBe(96);
     expect(mixTarget(s, cut, 95.5)).toBe(96);
     expect(mixTarget(s, cut, 97.5)).toBe(104);

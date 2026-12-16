@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyzeFile } from './analysis/analyzer';
 import { AudioEngine } from './audio/engine';
 import { DeckPanel } from './components/DeckPanel';
+import { RecordControls } from './components/RecordControls';
+import { ControllerButton } from './components/ControllerPanel';
+import { Controllers } from './midi/controller';
 import { Knob } from './components/Knob';
 import { Library } from './components/Library';
 import { Crossfader, Mixer } from './components/Mixer';
@@ -34,12 +37,15 @@ function titleFromFile(name: string): string {
 
 export default function App() {
   const [engine] = useState(() => new AudioEngine());
+  const [controllers] = useState(() => new Controllers(engine, (m) => setMessage(m)));
+  useEffect(() => controllers.resume(), [controllers]);
   useEngine(engine);
   useEffect(() => {
     // Handy for debugging in the browser console. Set here rather than above
     // because in development React builds the engine twice and keeps one.
     (window as unknown as { aiDj: AudioEngine }).aiDj = engine;
-  }, [engine]);
+    (window as unknown as { aiDjMidi: Controllers }).aiDjMidi = controllers;
+  }, [engine, controllers]);
 
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState<[boolean, boolean]>([false, false]);
@@ -429,6 +435,8 @@ export default function App() {
         )}
         <div className="topbar-right">
           <span className="hint">Keys: Z/X deck 1 · N/M deck 2</span>
+          <RecordControls engine={engine} onMessage={setMessage} />
+          <ControllerButton controllers={controllers} />
           <Knob label="MASTER" value={engine.masterVolume} min={0} max={1} origin={0} resetTo={0.9} onChange={(v) => engine.setMasterVolume(v)} color="var(--blue)" size={32} />
         </div>
       </header>

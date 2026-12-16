@@ -3,6 +3,7 @@ import type { AudioEngine } from '../audio/engine';
 import { camelotColor, keyName, parseCamelot } from '../music/camelot';
 import { formatTime, useAnimationFrame } from '../hooks';
 import { Overview } from './Waveforms';
+import { HOT_CUE_COLORS } from '../library/hotCues';
 
 const TEMPO_RANGE = 0.16; // ±16%
 
@@ -156,6 +157,104 @@ export function DeckPanel({ engine, id, loading }: { engine: AudioEngine; id: 1 
           </span>
         </div>
       </div>
+
+      <Pads engine={engine} id={id} />
     </section>
+  );
+}
+
+function loopLabel(beats: number): string {
+  return beats === 0.25 ? '¼' : beats === 0.5 ? '½' : String(beats);
+}
+
+// Hot cues, loop and echo: the row of pads under each deck.
+function Pads({ engine, id }: { engine: AudioEngine; id: 1 | 2 }) {
+  const deck = engine.deck(id);
+  const t = deck.track;
+  const press = useRef<{ i: number; timer: number; cleared: boolean } | null>(null);
+
+  // Tap a pad to store a hot cue or jump to it; hold it (or shift-click,
+  // or right-click) to clear it.
+  const down = (i: number, e: React.PointerEvent) => {
+    if (!t) return;
+    if (e.button === 2) return;
+    if (e.shiftKey) {
+      engine.clearHotCue(id, i);
+      return;
+    }
+    const p = { i, cleared: false, timer: 0 };
+    p.timer = window.setTimeout(() => {
+      if (deck.hotCues[i] !== null) {
+        engine.clearHotCue(id, i);
+        p.cleared = true;
+        navigator.vibrate?.(20);
+      }
+    }, 600);
+    press.current = p;
+  };
+  const up = (i: number) => {
+    const p = press.current;
+    press.current = null;
+    if (!p || p.i !== i) return;
+    clearTimeout(p.timer);
+    if (!p.cleared) engine.hotCue(id, i);
+  };
+  const cancel = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+
+  return (
+    <div className="pads">
+      <div className="hot-cues">
+        {deck.hotCues.map((cue, i) => (
+          <button
+            key={i}
+            className={`pad${cue !== null ? ' set' : ''}`}
+            style={cue !== null ? { background: HOT_CUE_COLORS[i], borderColor: HOT_CUE_COLORS[i] } : { borderColor: HOT_CUE_COLORS[i] }}
+            disabled={!t}
+            onPointerDown={(e) => down(i, e)}
+            onPointerUp={() => up(i)}
+            onPointerLeave={cancel}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              cancel();
+              engine.clearHotCue(id, i);
+            }}
+            title={
+              cue === null
+                ? `Hot cue ${i + 1}: tap to store this spot`
+                : `Hot cue ${i + 1} at ${formatTime(cue)}: tap to jump there, hold (or shift-click) to clear`
+            }
+          >
+            {i + 1}
+          </button>
+        ))}
+      </div>
+      <div className="loop-ctl">
+        <button className="btn small" disabled={!t} onClick={() => engine.resizeLoop(id, 0.5)} title="Halve the loop">
+          ½
+        </button>
+        <button
+          className={`btn loop${deck.loop ? ' on' : ''}`}
+          disabled={!t}
+          onClick={() => engine.toggleLoop(id)}
+          title={deck.loop ? 'Leave the loop' : `Loop ${loopLabel(deck.loopBeats)} beats from here`}
+        >
+          LOOP <b>{loopLabel(deck.loop?.beats ?? deck.loopBeats)}</b>
+        </button>
+        <button className="btn small" disabled={!t} onClick={() => engine.resizeLoop(id, 2)} title="Double the loop">
+          ×2
+        </button>
+      </div>
+      <button
+        className={`btn echo${deck.echoOn ? ' on' : ''}`}
+        disabled={!t}
+        onClick={() => engine.toggleEcho(id)}
+        title="Echo: a beat-timed echo that rings on after you fade the deck out"
+      >
+        ECHO
+      </button>
+    </div>
   );
 }
